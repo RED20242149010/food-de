@@ -1,0 +1,254 @@
+
+.payment-result-page {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 50px 20px;
+  background: #fffaf3;
+  font-family: inherit;
+}
+
+.payment-result-container {
+  width: 100%;
+  max-width: 650px;
+  margin: 0 auto;
+  text-align: center;
+}
+
+.payment-result-card {
+  background: #ffffff;
+  padding: 55px 45px;
+  border-radius: 20px;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.07);
+  border: 1px solid #f0e8dc;
+}
+
+.payment-result-card h1 {
+  color: #252525;
+  font-size: 30px;
+  margin: 15px 0;
+}
+
+.payment-result-card > p {
+  color: #777;
+  font-size: 15px;
+  line-height: 1.7;
+  margin: 12px 0 22px;
+}
+
+.payment-result-card > small {
+  display: block;
+  color: #999;
+  margin-top: 20px;
+  font-size: 12px;
+}
+
+.payment-result-icon {
+  width: 75px;
+  height: 75px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto 20px;
+  border-radius: 50%;
+  font-size: 42px;
+  font-weight: 700;
+}
+
+.success-icon {
+  background: #e7f8ed;
+  color: #20934b;
+}
+
+.pending-icon {
+  background: #fff4d9;
+  color: #b77b12;
+}
+
+.failed-icon {
+  background: #ffebeb;
+  color: #d64242;
+}
+
+.payment-result-label {
+  display: block;
+  color: #a27b35;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  margin-bottom: 10px;
+}
+
+.payment-order-details {
+  background: #fffaf3;
+  border: 1px solid #f0e8dc;
+  border-radius: 12px;
+  padding: 20px;
+  margin: 25px 0;
+  text-align: left;
+}
+
+.payment-order-details > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 15px;
+  padding: 12px 0;
+  border-bottom: 1px solid #eee4d8;
+}
+
+.payment-order-details > div:last-child {
+  border-bottom: none;
+}
+
+.payment-order-details span {
+  color: #777;
+  font-size: 13px;
+}
+
+.payment-order-details strong {
+  color: #292929;
+  font-size: 13px;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.paid-text {
+  color: #20934b !important;
+}
+
+.pending-text {
+  color: #b77b12 !important;
+}
+
+.failed-text {
+  color: #d64242 !important;
+}
+
+.payment-result-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 25px;
+}
+
+.payment-result-primary,
+.payment-result-secondary {
+  width: 100%;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 20px;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  transition: 0.2s ease;
+  font-family: inherit;
+}
+
+.payment-result-primary {
+  background: #e6a82c;
+  color: #ffffff;
+  border: 1px solid #e6a82c;
+}
+
+.payment-result-primary:hover {
+  background: #ca8d17;
+  border-color: #ca8d17;
+}
+
+.payment-result-secondary {
+  background: #ffffff;
+  color: #333333;
+  border: 1px solid #dedede;
+}
+
+.payment-result-secondary:hover {
+  background: #f7f7f7;
+}
+
+.payment-result-help {
+  background: #fff8e9;
+  color: #846322 !important;
+  padding: 12px;
+  border-radius: 8px;
+  font-size: 13px !important;
+}
+
+.payment-result-text-link {
+  display: inline-block;
+  color: #a87819;
+  font-size: 14px;
+  font-weight: 600;
+  margin-top: 20px;
+  text-decoration: none;
+}
+
+.payment-result-text-link:hover {
+  text-decoration: underline;
+}
+
+/* Loading animation */
+
+.payment-result-loader {
+  width: 65px;
+  height: 65px;
+  border: 5px solid #f1e8d8;
+  border-top-color: #e6a82c;
+  border-radius: 50%;
+  margin: 0 auto 25px;
+  animation: paymentSpin 0.8s linear infinite;
+}
+
+@keyframes paymentSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* FourCheez logo */
+
+.payment-result-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-top: 30px;
+  text-decoration: none;
+  color: #252525;
+  font-size: 25px;
+}
+
+.payment-result-brand span {
+  color: #e6a82c;
+  font-weight: 900;
+}
+
+.payment-result-brand strong {
+  font-weight: 900;
+}
+
+@media (max-width: 600px) {
+  .payment-result-page {
+    padding: 25px 15px;
+  }
+
+  .payment-result-card {
+    padding: 40px 22px;
+  }
+
+  .payment-result-card h1 {
+    font-size: 24px;
+  }
+
+  .payment-order-details {
+    padding: 15px;
+  }
+
+  .payment-order-details > div {
+    align-items: flex-start;
+  }
+}
