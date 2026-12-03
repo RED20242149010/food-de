@@ -3,6 +3,7 @@ const express = require("express");
 const mongoose = require("mongoose");
 
 const Order = require("../models/Order");
+const Food = require("../models/Food");
 const User = require("../models/User");
 const Coupon = require("../models/Coupon");
 
@@ -11,6 +12,17 @@ const {
 } = require("../middleware/authMiddleware");
 
 const router = express.Router();
+
+// ======================================================
+// ORDER CONFIGURATION
+// ======================================================
+
+const DELIVERY_FEE = 30;
+const PICKUP_FEE = 0;
+const ORDER_TAX = 15;
+
+const MAX_ITEMS = 50;
+const MAX_QUANTITY_PER_ITEM = 50;
 
 // ======================================================
 // PROTECT ALL ORDER ROUTES
@@ -31,26 +43,241 @@ router.use((req, res, next) => {
 });
 
 // ======================================================
+// HELPER: NORMALIZE FULFILLMENT
+// ======================================================
+
+function getFulfillment(value) {
+  if (value === undefined || value === null || value === "") {
+    return "delivery";
+  }
+
+  if (value !== "delivery" && value !== "pickup") {
+    return null;
+  }
+
+  return value;
+}
+
+// ======================================================
+// HELPER: VALIDATE ADDRESS
+// ======================================================
+
+function validateAddress(deliveryAddress) {
+  if (
+    !deliveryAddress ||
+    typeof deliveryAddress.fullName !== "string" ||
+    !deliveryAddress.fullName.trim() ||
+    typeof deliveryAddress.phone !== "string" ||
+    !deliveryAddress.phone.trim() ||
+    typeof deliveryAddress.address !== "string" ||
+    !deliveryAddress.address.trim()
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
+// ======================================================
+// HELPER: GET REAL PRODUCTS FROM DATABASE
+// NEVER TRUST FRONTEND PRODUCT PRICES
+// ======================================================
+
+async function getVerifiedOrderItems(items) {
+  if (
+    !Array.isArray(items) ||
+    items.length === 0 ||
+    items.length > MAX_ITEMS
+  ) {
+    throw new Error("INVALID_CART");
+  }
+
+  const requestedItems = [];
+  const quantityByProduct = new Map();
+
+  for (const item of items) {
+    const productId = Number(item.productId);
+    const quantity = Number(item.quantity);
+
+    if (
+      !Number.isInteger(productId) ||
+      productId <= 0 ||
+      !Number.isInteger(quantity) ||
+      quantity < 1 ||
+      quantity > MAX_QUANTITY_PER_ITEM
+    ) {
+      throw new Error("INVALID_PRODUCT_INFORMATION");
+    }
+
+    const existingQuantity =
+      quantityByProduct.get(productId) || 0;
+
+    const combinedQuantity = existingQuantity + quantity;
+
+    if (combinedQuantity > MAX_QUANTITY_PER_ITEM) {
+      throw new Error("INVALID_PRODUCT_QUANTITY");
+    }
+
+    quantityByProduct.set(productId, combinedQuantity);
+  }
+
+  const productIds = [...quantityByProduct.keys()];
+
+  const foods = await Food.find({
+    productId: { $in: productIds },
+  }).lean();
+
+  const foodById = new Map(
+    foods.map((food) => [food.productId, food])
+  );
+
+  for (const productId of productIds) {
+    const food = foodById.get(productId);
+
+    if (!food) {
+      throw new Error("PRODUCT_NOT_FOUND");
+    }
+
+    if (food.isAvailable === false) {
+      throw new Error("PRODUCT_UNAVAILABLE");
+    }
+
+    const quantity = quantityByProduct.get(productId);
+
+    if (
+      !Number.isFinite(Number(food.price)) ||
+      Number(food.price) < 0
+    ) {
+      throw new Error("INVALID_DATABASE_PRICE");
+    }
+
+    requestedItems.push({
+      productId: food.productId,
+      name: food.name,
+      image: food.image || "",
+      price: Number(food.price),
+      quantity,
+    });
+  }
+
+  return requestedItems;
+}
+
+// ======================================================
+// HELPER: CALCULATE COUPON DISCOUNT
+// ======================================================
+
+async function calculateCouponDiscount(promoCode, subtotal) {
+  const normalizedCode =
+    typeof promoCode === "string"
+      ? promoCode.trim().toUpperCase()
+      : "";
+
+  if (!normalizedCode) {
+    return {
+      discount: 0,
+      coupon: null,
+      normalizedCode: "",
+    };
+  }
+
+  const coupon = await Coupon.findOne({
+    code: normalizedCode,
+  });
+
+  if (!coupon) {
+    throw new Error("INVALID_COUPON");
+  }
+
+  if (!coupon.isActive) {
+    throw new Error("COUPON_INACTIVE");
+  }
+
+  if (
+    !coupon.expiryDate ||
+    new Date(coupon.expiryDate).getTime() <= Date.now()
+  ) {
+    throw new Error("COUPON_EXPIRED");
+  }
+
+  if (
+    coupon.usageLimit !== null &&
+    coupon.usageLimit !== undefined &&
+    coupon.usedCount >= coupon.usageLimit
+  ) {
+    throw new Error("COUPON_LIMIT_REACHED");
+  }
+
+  if (subtotal < Number(coupon.minOrderAmount || 0)) {
+    throw new Error("COUPON_MINIMUM_NOT_MET");
+  }
+
+  let discount = 0;
+
+  if (coupon.discountType === "percentage") {
+    discount =
+      (subtotal * Number(coupon.discountValue)) / 100;
+  } else if (coupon.discountType === "fixed") {
+    discount = Number(coupon.discountValue);
+  } else {
+    throw new Error("INVALID_COUPON_TYPE");
+  }
+
+  if (
+    coupon.maxDiscount !== null &&
+    coupon.maxDiscount !== undefined
+  ) {
+    discount = Math.min(
+      discount,
+      Number(coupon.maxDiscount)
+    );
+  }
+
+  discount = Math.min(
+    Math.max(0, discount),
+    subtotal
+  );
+
+  return {
+    discount,
+    coupon,
+    normalizedCode,
+  };
+}
+
+// ======================================================
+// HELPER: COUPON ERROR RESPONSE
+// ======================================================
+
+function getCouponErrorMessage(error) {
+  const messages = {
+    INVALID_COUPON: "Invalid coupon code.",
+    COUPON_INACTIVE: "This coupon is inactive.",
+    COUPON_EXPIRED: "This coupon has expired.",
+    COUPON_LIMIT_REACHED:
+      "This coupon has reached its usage limit.",
+    COUPON_MINIMUM_NOT_MET:
+      "Your order does not meet the minimum amount for this coupon.",
+    INVALID_COUPON_TYPE:
+      "This coupon has an invalid discount configuration.",
+  };
+
+  return messages[error.message] || null;
+}
+
+// ======================================================
 // POST /api/orders/validate-coupon
 // VALIDATE COUPON BEFORE ORDERING
+// This endpoint previews the discount.
+// Final discount is recalculated from database prices
+// when the order is placed.
 // ======================================================
 
 router.post("/validate-coupon", async (req, res) => {
   try {
     const { promoCode, subtotal } = req.body;
 
-    const normalizedCode =
-      typeof promoCode === "string"
-        ? promoCode.trim().toUpperCase()
-        : "";
-
     const orderSubtotal = Number(subtotal);
-
-    if (!normalizedCode) {
-      return res.status(400).json({
-        message: "Please enter a coupon code.",
-      });
-    }
 
     if (
       !Number.isFinite(orderSubtotal) ||
@@ -61,75 +288,33 @@ router.post("/validate-coupon", async (req, res) => {
       });
     }
 
-    const coupon = await Coupon.findOne({
-      code: normalizedCode,
-    });
+    const result = await calculateCouponDiscount(
+      promoCode,
+      orderSubtotal
+    );
 
-    if (!coupon) {
+    if (!result.normalizedCode) {
       return res.status(400).json({
-        message: "Invalid coupon code.",
+        message: "Please enter a coupon code.",
       });
     }
-
-    if (!coupon.isActive) {
-      return res.status(400).json({
-        message: "This coupon is inactive.",
-      });
-    }
-
-    if (
-      !coupon.expiryDate ||
-      new Date(coupon.expiryDate).getTime() <= Date.now()
-    ) {
-      return res.status(400).json({
-        message: "This coupon has expired.",
-      });
-    }
-
-    if (
-      coupon.usageLimit !== null &&
-      coupon.usageLimit !== undefined &&
-      coupon.usedCount >= coupon.usageLimit
-    ) {
-      return res.status(400).json({
-        message: "This coupon has reached its usage limit.",
-      });
-    }
-
-    if (orderSubtotal < coupon.minOrderAmount) {
-      return res.status(400).json({
-        message: `Minimum order amount for this coupon is ৳${coupon.minOrderAmount}.`,
-      });
-    }
-
-    let discount = 0;
-
-    if (coupon.discountType === "percentage") {
-      discount =
-        (orderSubtotal * coupon.discountValue) / 100;
-    } else if (coupon.discountType === "fixed") {
-      discount = coupon.discountValue;
-    }
-
-    if (coupon.maxDiscount !== null) {
-      discount = Math.min(
-        discount,
-        coupon.maxDiscount
-      );
-    }
-
-    discount = Math.min(discount, orderSubtotal);
 
     return res.status(200).json({
       message: "Coupon applied successfully!",
       coupon: {
-        code: coupon.code,
-        discountType: coupon.discountType,
-        discountValue: coupon.discountValue,
+        code: result.coupon.code,
+        discountType: result.coupon.discountType,
+        discountValue: result.coupon.discountValue,
       },
-      discount,
+      discount: result.discount,
     });
   } catch (error) {
+    const message = getCouponErrorMessage(error);
+
+    if (message) {
+      return res.status(400).json({ message });
+    }
+
     console.error("VALIDATE COUPON ERROR:", error);
 
     return res.status(500).json({
@@ -140,7 +325,10 @@ router.post("/validate-coupon", async (req, res) => {
 
 // ======================================================
 // POST /api/orders
-// PLACE A NEW ORDER
+// PLACE A CASH ON DELIVERY ORDER
+//
+// ONLINE PAYMENTS MUST USE:
+// POST /api/payments/create
 // ======================================================
 
 router.post("/", async (req, res) => {
@@ -154,85 +342,77 @@ router.post("/", async (req, res) => {
       promoCode,
     } = req.body;
 
-    // Validate cart
+    const fulfillment = getFulfillment(req.body.fulfillment);
 
-    if (!Array.isArray(items) || items.length === 0) {
+    // Validate fulfillment
+
+    if (!fulfillment) {
       return res.status(400).json({
-        message: "Your cart is empty",
+        message: "Invalid delivery or pickup option.",
       });
     }
 
-    // Validate delivery address
+    // Validate address/contact information.
+    // The current checkout supplies contact information
+    // for both delivery and pickup.
 
-    if (
-      !deliveryAddress ||
-      !deliveryAddress.fullName?.trim() ||
-      !deliveryAddress.phone?.trim() ||
-      !deliveryAddress.address?.trim()
-    ) {
+    if (!validateAddress(deliveryAddress)) {
       return res.status(400).json({
-        message: "Please provide a complete delivery address",
+        message:
+          "Please provide your name, phone number, and address or pickup details.",
       });
     }
 
-    // Validate payment method
+    // Only COD is allowed on this route.
 
-    const allowedPaymentMethods = [
-      "cash_on_delivery",
-      "bkash",
-      "nagad",
-      "card",
-    ];
-
-    if (!allowedPaymentMethods.includes(paymentMethod)) {
+    if (paymentMethod !== "cash_on_delivery") {
       return res.status(400).json({
-        message: "Invalid payment method",
+        message:
+          "Online payments must be completed through SSLCommerz. Please use the online payment option at checkout.",
       });
     }
 
-    // Validate and clean cart items
-
-    const cleanItems = [];
-
-    for (const item of items) {
-      const productId = Number(item.productId);
-      const price = Number(item.price);
-      const quantity = Number(item.quantity);
-
-      if (
-        !Number.isFinite(productId) ||
-        !Number.isFinite(price) ||
-        !Number.isInteger(quantity) ||
-        productId <= 0 ||
-        price < 0 ||
-        quantity < 1 ||
-        !item.name?.trim()
-      ) {
-        return res.status(400).json({
-          message: "Invalid product information in your cart",
-        });
-      }
-
-      cleanItems.push({
-        productId,
-        name: item.name.trim(),
-        price,
-        quantity,
-        image: item.image || "",
-      });
-    }
-
-    // Check whether user exists
+    // Verify customer
 
     const user = await User.findById(req.userId);
 
-    if (!user) {
+    if (!user || user.role !== "customer") {
       return res.status(401).json({
-        message: "User not found. Please log in again.",
+        message: "Customer account not found. Please log in again.",
       });
     }
 
-    // Calculate subtotal
+    // Get authoritative product information from MongoDB
+
+    let cleanItems;
+
+    try {
+      cleanItems = await getVerifiedOrderItems(items);
+    } catch (error) {
+      const messages = {
+        INVALID_CART: "Your cart is empty or contains too many items.",
+        INVALID_PRODUCT_INFORMATION:
+          "Invalid product information in your cart.",
+        INVALID_PRODUCT_QUANTITY:
+          "The requested quantity is too high.",
+        PRODUCT_NOT_FOUND:
+          "One or more products no longer exist. Please refresh your menu.",
+        PRODUCT_UNAVAILABLE:
+          "One or more products are currently unavailable.",
+        INVALID_DATABASE_PRICE:
+          "A product has an invalid price. Please contact support.",
+      };
+
+      const message = messages[error.message];
+
+      if (message) {
+        return res.status(400).json({ message });
+      }
+
+      throw error;
+    }
+
+    // Calculate subtotal using DATABASE prices
 
     const subtotal = cleanItems.reduce(
       (total, item) =>
@@ -240,99 +420,65 @@ router.post("/", async (req, res) => {
       0
     );
 
-    let discount = 0;
-    let appliedCoupon = null;
-
-    const normalizedPromoCode =
-      typeof promoCode === "string"
-        ? promoCode.trim().toUpperCase()
-        : "";
-
-    // ==================================================
-    // COUPON VALIDATION
-    // ==================================================
-
-    if (normalizedPromoCode) {
-      const coupon = await Coupon.findOne({
-        code: normalizedPromoCode,
+    if (
+      !Number.isFinite(subtotal) ||
+      subtotal <= 0 ||
+      subtotal > 500000
+    ) {
+      return res.status(400).json({
+        message: "Invalid order amount.",
       });
+    }
 
-      if (!coupon) {
-        return res.status(400).json({
-          message: "Invalid coupon code",
-        });
+    // Validate and calculate coupon
+
+    let couponResult;
+
+    try {
+      couponResult = await calculateCouponDiscount(
+        promoCode,
+        subtotal
+      );
+    } catch (error) {
+      const message = getCouponErrorMessage(error);
+
+      if (message) {
+        return res.status(400).json({ message });
       }
 
-      if (!coupon.isActive) {
-        return res.status(400).json({
-          message: "This coupon is inactive",
-        });
-      }
+      throw error;
+    }
 
-      if (
-        !coupon.expiryDate ||
-        new Date(coupon.expiryDate).getTime() <= Date.now()
-      ) {
-        return res.status(400).json({
-          message: "This coupon has expired",
-        });
-      }
+    const {
+      discount,
+      coupon: appliedCoupon,
+      normalizedCode,
+    } = couponResult;
 
-      if (
-        coupon.usageLimit !== null &&
-        coupon.usageLimit !== undefined &&
-        coupon.usedCount >= coupon.usageLimit
-      ) {
-        return res.status(400).json({
-          message: "This coupon has reached its usage limit",
-        });
-      }
+    // Delivery and pickup fees
 
-      if (subtotal < coupon.minOrderAmount) {
-        return res.status(400).json({
-          message: `Minimum order amount for this coupon is ৳${coupon.minOrderAmount}`,
-        });
-      }
+    const deliveryFee =
+      fulfillment === "delivery"
+        ? DELIVERY_FEE
+        : PICKUP_FEE;
 
-      // Calculate discount
+    const tax = ORDER_TAX;
 
-      if (coupon.discountType === "percentage") {
-        discount =
-          (subtotal * coupon.discountValue) / 100;
-      } else if (coupon.discountType === "fixed") {
-        discount = coupon.discountValue;
-      }
+    const total =
+      subtotal - discount + deliveryFee + tax;
 
-      // Apply maximum discount limit
-
-      if (coupon.maxDiscount !== null) {
-        discount = Math.min(
-          discount,
-          coupon.maxDiscount
-        );
-      }
-
-      // Discount cannot exceed subtotal
-
-      discount = Math.min(discount, subtotal);
-
-      appliedCoupon = coupon;
+    if (
+      !Number.isFinite(total) ||
+      total < 0 ||
+      total > 500000
+    ) {
+      return res.status(400).json({
+        message: "Invalid final order amount.",
+      });
     }
 
     // ==================================================
-    // CALCULATE FINAL AMOUNT
-    // ==================================================
-
-    const deliveryFee = 30;
-    const tax = 15;
-
-    const total = Math.max(
-      0,
-      subtotal - discount + deliveryFee + tax
-    );
-
-    // ==================================================
-    // SAVE ORDER AND UPDATE COUPON
+    // SAVE ORDER AND UPDATE COUPON ATOMICALLY
     // ==================================================
 
     session = await mongoose.startSession();
@@ -340,13 +486,12 @@ router.post("/", async (req, res) => {
     let savedOrder;
 
     await session.withTransaction(async () => {
-      // Increase coupon usage only when order is saved
+      // Recheck and reserve coupon usage inside transaction.
 
       if (appliedCoupon) {
         const couponConditions = {
           _id: appliedCoupon._id,
           isActive: true,
-          usedCount: appliedCoupon.usedCount,
           expiryDate: { $gt: new Date() },
         };
 
@@ -368,7 +513,7 @@ router.post("/", async (req, res) => {
               },
             },
             {
-              returnDocument: "after",
+              new: true,
               session,
             }
           );
@@ -378,23 +523,30 @@ router.post("/", async (req, res) => {
         }
       }
 
-      // Prepare order data
-
       const orderData = {
         user: req.userId,
+
         items: cleanItems,
+
+        fulfillment,
 
         deliveryAddress: {
           fullName: deliveryAddress.fullName.trim(),
           phone: deliveryAddress.phone.trim(),
           address: deliveryAddress.address.trim(),
-          area: deliveryAddress.area || "",
-          instructions: deliveryAddress.instructions || "",
+          area:
+            typeof deliveryAddress.area === "string"
+              ? deliveryAddress.area.trim()
+              : "",
+          instructions:
+            typeof deliveryAddress.instructions === "string"
+              ? deliveryAddress.instructions.trim()
+              : "",
         },
 
-        paymentMethod,
+        paymentMethod: "cash_on_delivery",
 
-        promoCode: normalizedPromoCode,
+        promoCode: normalizedCode,
 
         subtotal,
         discount,
@@ -415,6 +567,7 @@ router.post("/", async (req, res) => {
     });
 
     return res.status(201).json({
+      success: true,
       message: "Order placed successfully!",
       order: savedOrder,
       subtotal,
@@ -434,7 +587,7 @@ router.post("/", async (req, res) => {
     console.error("PLACE ORDER ERROR:", error);
 
     return res.status(500).json({
-      message: "Unable to place order",
+      message: "Unable to place order.",
     });
   } finally {
     if (session) {
@@ -462,7 +615,7 @@ router.get("/", async (req, res) => {
     console.error("GET ORDERS ERROR:", error);
 
     return res.status(500).json({
-      message: "Unable to fetch orders",
+      message: "Unable to fetch orders.",
     });
   }
 });
@@ -478,7 +631,7 @@ router.get("/:id", async (req, res) => {
 
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return res.status(400).json({
-        message: "Invalid order ID",
+        message: "Invalid order ID.",
       });
     }
 
@@ -489,7 +642,7 @@ router.get("/:id", async (req, res) => {
 
     if (!order) {
       return res.status(404).json({
-        message: "Order not found",
+        message: "Order not found.",
       });
     }
 
@@ -500,7 +653,7 @@ router.get("/:id", async (req, res) => {
     console.error("GET SINGLE ORDER ERROR:", error);
 
     return res.status(500).json({
-      message: "Unable to fetch order",
+      message: "Unable to fetch order.",
     });
   }
 });
@@ -516,7 +669,7 @@ router.patch("/:id/cancel", async (req, res) => {
 
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return res.status(400).json({
-        message: "Invalid order ID",
+        message: "Invalid order ID.",
       });
     }
 
@@ -527,31 +680,83 @@ router.patch("/:id/cancel", async (req, res) => {
 
     if (!order) {
       return res.status(404).json({
-        message: "Order not found",
+        message: "Order not found.",
       });
     }
 
     if (order.status !== "placed") {
       return res.status(400).json({
-        message: "This order can no longer be cancelled",
+        message: "This order can no longer be cancelled.",
       });
     }
 
-    order.status = "cancelled";
+    // Do not cancel while SSLCommerz is processing.
 
-    await order.save();
+    if (
+      order.paymentMethod === "sslcommerz" &&
+      order.paymentStatus === "pending"
+    ) {
+      return res.status(400).json({
+        message:
+          "Your online payment is still pending. Please wait for the payment result before cancelling.",
+      });
+    }
+
+    // Paid online orders need a refund process.
+
+    if (
+      order.paymentMethod === "sslcommerz" &&
+      order.paymentStatus === "paid"
+    ) {
+      return res.status(400).json({
+        message:
+          "This online order has already been paid. Please contact support for cancellation and refund assistance.",
+      });
+    }
+
+    // Conditional update prevents two cancellation requests
+    // from changing the same order unexpectedly.
+
+    const updatedOrder = await Order.findOneAndUpdate(
+      {
+        _id: id,
+        user: req.userId,
+        status: "placed",
+      },
+      {
+        $set: {
+          status: "cancelled",
+        },
+      },
+      {
+        new: true,
+        runValidators: true,
+      }
+    );
+
+    if (!updatedOrder) {
+      return res.status(400).json({
+        message:
+          "This order has already been updated and can no longer be cancelled.",
+      });
+    }
 
     return res.json({
+      success: true,
       message: "Order cancelled successfully!",
-      order,
+      order: updatedOrder,
     });
   } catch (error) {
     console.error("CANCEL ORDER ERROR:", error);
 
     return res.status(500).json({
-      message: "Unable to cancel order",
+      message: "Unable to cancel order.",
     });
   }
 });
+
+// ======================================================
+// EXPORT ROUTER
+// ======================================================
 
 module.exports = router;
