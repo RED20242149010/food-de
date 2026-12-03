@@ -13,8 +13,23 @@ const {
 
 const app = express();
 
+// ==========================================
+// GLOBAL MIDDLEWARE
+// ==========================================
+
 app.use(cors());
+
 app.use(express.json());
+
+// SSLCommerz sends some callbacks and IPN
+// notifications as URL-encoded form data.
+app.use(express.urlencoded({ extended: false }));
+
+// ==========================================
+// SERVER CONFIGURATION
+// ==========================================
+
+const PORT = process.env.PORT || 5000;
 
 // ==========================================
 // SERVE UPLOADED FOOD IMAGES
@@ -25,8 +40,6 @@ app.use(
   express.static(path.join(__dirname, "uploads"))
 );
 
-const PORT = process.env.PORT || 5000;
-
 // ==========================================
 // ROOT ROUTE
 // ==========================================
@@ -36,7 +49,7 @@ app.get("/", (req, res) => {
 });
 
 // ==========================================
-// MONGOOSE CONNECTION EVENTS
+// MONGODB CONNECTION EVENTS
 // ==========================================
 
 mongoose.connection.on("connected", () => {
@@ -64,11 +77,13 @@ mongoose.connection.on("close", () => {
 // ==========================================
 
 function registerRoutes() {
+
   // ==========================================
   // CUSTOMER AUTHENTICATION
   // ==========================================
 
   const authRoutes = require("./routes/authRoutes");
+
   app.use("/api/auth", authRoutes);
 
   // ==========================================
@@ -76,13 +91,23 @@ function registerRoutes() {
   // ==========================================
 
   const orderRoutes = require("./routes/orderRoutes");
+
   app.use("/api/orders", orderRoutes);
+
+  // ==========================================
+  // SSLCOMMERZ PAYMENT ROUTES
+  // ==========================================
+
+  const paymentRoutes = require("./routes/paymentRoutes");
+
+  app.use("/api/payments", paymentRoutes);
 
   // ==========================================
   // CUSTOMER COUPON ROUTES
   // ==========================================
 
   const couponRoutes = require("./routes/couponRoutes");
+
   app.use("/api/coupons", couponRoutes);
 
   // ==========================================
@@ -90,6 +115,7 @@ function registerRoutes() {
   // ==========================================
 
   const geminiRoutes = require("./routes/geminiRoutes");
+
   app.use("/api/ai", geminiRoutes);
 
   // ==========================================
@@ -109,6 +135,7 @@ function registerRoutes() {
   // ==========================================
 
   const adminRoutes = require("./routes/adminRoutes");
+
   app.use("/api/admin", adminRoutes);
 
   // ==========================================
@@ -159,6 +186,8 @@ function registerRoutes() {
     "/api/foods",
     foodRoutes
   );
+
+  console.log("All API routes registered successfully.");
 }
 
 // ==========================================
@@ -166,40 +195,101 @@ function registerRoutes() {
 // ==========================================
 
 function startExpressServer() {
+
   app.listen(PORT, () => {
+
     console.log("");
+
     console.log("=================================");
-    console.log("4CHEEZ BACKEND STARTED");
+    console.log("       4CHEEZ BACKEND STARTED");
     console.log("=================================");
 
     console.log(`Server: http://localhost:${PORT}`);
+
+    console.log("---------------------------------");
+    console.log("CUSTOMER APIs");
+    console.log("---------------------------------");
+
     console.log(`Auth API: http://localhost:${PORT}/api/auth`);
+
     console.log(`Order API: http://localhost:${PORT}/api/orders`);
+
     console.log(`Coupon API: http://localhost:${PORT}/api/coupons`);
+
+    console.log(`Food API: http://localhost:${PORT}/api/foods`);
+
+    console.log(`Review API: http://localhost:${PORT}/api/reviews`);
+
+    console.log("---------------------------------");
+    console.log("PAYMENT APIs");
+    console.log("---------------------------------");
+
+    console.log(`Payment API: http://localhost:${PORT}/api/payments`);
+
+    console.log(`Payment Create: http://localhost:${PORT}/api/payments/create`);
+
+    console.log(`Payment IPN: http://localhost:${PORT}/api/payments/ipn`);
+
+    console.log("---------------------------------");
+    console.log("AI API");
+    console.log("---------------------------------");
+
     console.log(`AI API: http://localhost:${PORT}/api/ai`);
+
+    console.log("---------------------------------");
+    console.log("ADMIN APIs");
+    console.log("---------------------------------");
+
     console.log(`Admin API: http://localhost:${PORT}/api/admin`);
 
     console.log(
-      `Admin Recommendation API: http://localhost:${PORT}/api/admin/recommendations`
+      `Admin Recommendations: http://localhost:${PORT}/api/admin/recommendations`
     );
 
     console.log(
-      `Admin Review API: http://localhost:${PORT}/api/admin/reviews`
+      `Admin Reviews: http://localhost:${PORT}/api/admin/reviews`
     );
 
-    console.log(
-      `Customer Review API: http://localhost:${PORT}/api/reviews`
-    );
-
-    console.log(
-      `Customer Food API: http://localhost:${PORT}/api/foods`
-    );
+    console.log("---------------------------------");
+    console.log("UPLOADS");
+    console.log("---------------------------------");
 
     console.log(
       `Food Images: http://localhost:${PORT}/uploads/`
     );
 
+    console.log("---------------------------------");
+    console.log("PAYMENT CONFIGURATION");
+    console.log("---------------------------------");
+
+    console.log(
+      `SSLCommerz Mode: ${
+        process.env.SSLCOMMERZ_IS_SANDBOX === "false"
+          ? "LIVE"
+          : "SANDBOX"
+      }`
+    );
+
+    console.log(
+      `SSLCommerz Store ID: ${
+        process.env.SSLCOMMERZ_STORE_ID
+          ? "Configured"
+          : "MISSING"
+      }`
+    );
+
+    console.log(
+      `SSLCommerz Store Password: ${
+        process.env.SSLCOMMERZ_STORE_PASSWORD
+          ? "Configured"
+          : "MISSING"
+      }`
+    );
+
     console.log("=================================");
+    console.log("4CHEEZ SERVER IS READY!");
+    console.log("=================================");
+    console.log("");
   });
 }
 
@@ -208,14 +298,23 @@ function startExpressServer() {
 // ==========================================
 
 async function startServer() {
+
   try {
+
+    console.log("");
     console.log("Connecting to MongoDB...");
 
+    // Check MongoDB configuration.
+
     if (!process.env.MONGO_URI) {
+
       throw new Error(
         "MONGO_URI is missing from your backend .env file."
       );
+
     }
+
+    // Connect to MongoDB.
 
     await mongoose.connect(process.env.MONGO_URI, {
       serverSelectionTimeoutMS: 15000,
@@ -229,7 +328,7 @@ async function startServer() {
       mongoose.connection.readyState
     );
 
-    // Verify MongoDB connection
+    // Verify MongoDB connection.
 
     const result = await mongoose.connection.db
       .admin()
@@ -238,18 +337,20 @@ async function startServer() {
     console.log("MongoDB ping successful!");
     console.log("Ping result:", result);
 
-    // Register API routes after database connection
+    // Register all API routes.
 
     registerRoutes();
 
-    // Start Express
+    // Start Express server.
 
     startExpressServer();
 
   } catch (error) {
+
     console.error("");
+
     console.error("=================================");
-    console.error("BACKEND STARTUP ERROR");
+    console.error("       BACKEND STARTUP ERROR");
     console.error("=================================");
 
     console.error(error);
@@ -257,7 +358,9 @@ async function startServer() {
     console.error("=================================");
 
     process.exit(1);
+
   }
+
 }
 
 // ==========================================
