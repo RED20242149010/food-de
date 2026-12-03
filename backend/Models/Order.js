@@ -1,3 +1,4 @@
+
 const mongoose = require("mongoose");
 
 const orderItemSchema = new mongoose.Schema(
@@ -42,23 +43,94 @@ const orderSchema = new mongoose.Schema(
       type: [orderItemSchema],
       required: true,
       validate: {
-        validator: (items) => items.length > 0,
+        validator: (items) =>
+          Array.isArray(items) && items.length > 0,
         message: "An order must contain at least one item",
       },
     },
 
+    // DELIVERY OR PICKUP
+    fulfillment: {
+      type: String,
+      enum: ["delivery", "pickup"],
+      default: "delivery",
+      required: true,
+    },
+
     deliveryAddress: {
-      fullName: { type: String, required: true, trim: true },
-      phone: { type: String, required: true, trim: true },
-      address: { type: String, required: true, trim: true },
-      area: { type: String, default: "", trim: true },
-      instructions: { type: String, default: "", trim: true },
+      fullName: {
+        type: String,
+        required: true,
+        trim: true,
+      },
+      phone: {
+        type: String,
+        required: true,
+        trim: true,
+      },
+      address: {
+        type: String,
+        required: true,
+        trim: true,
+      },
+      area: {
+        type: String,
+        default: "",
+        trim: true,
+      },
+      instructions: {
+        type: String,
+        default: "",
+        trim: true,
+      },
     },
 
     paymentMethod: {
       type: String,
-      enum: ["cash_on_delivery", "bkash", "nagad", "card"],
+      enum: [
+        "cash_on_delivery",
+        "bkash",
+        "nagad",
+        "card",
+        "sslcommerz",
+      ],
       required: true,
+    },
+
+    paymentGateway: {
+      type: String,
+      default: "",
+    },
+
+    transactionId: {
+      type: String,
+      default: "",
+      index: true,
+    },
+
+    sslSessionKey: {
+      type: String,
+      default: "",
+    },
+
+    validationId: {
+      type: String,
+      default: "",
+    },
+
+    bankTransactionId: {
+      type: String,
+      default: "",
+    },
+
+    paymentInitiatedAt: {
+      type: Date,
+      default: null,
+    },
+
+    couponUsageRecorded: {
+      type: Boolean,
+      default: false,
     },
 
     promoCode: {
@@ -100,7 +172,14 @@ const orderSchema = new mongoose.Schema(
 
     status: {
       type: String,
-      enum: ["placed", "confirmed", "preparing", "out_for_delivery", "delivered", "cancelled"],
+      enum: [
+        "placed",
+        "confirmed",
+        "preparing",
+        "out_for_delivery",
+        "delivered",
+        "cancelled",
+      ],
       default: "placed",
     },
 
