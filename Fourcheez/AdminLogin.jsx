@@ -52,20 +52,30 @@ function AdminLogin() {
         return;
       }
 
+      // Only admin accounts can use this login page.
       if (
         String(data.user.role || "").toLowerCase() !== "admin"
       ) {
-        setError("Access denied. This account is not an admin.");
+        setError(
+          "Access denied. This account is not an admin."
+        );
         return;
       }
 
-      localStorage.removeItem("token");
-      localStorage.removeItem("user");
-      sessionStorage.removeItem("token");
-      sessionStorage.removeItem("user");
+      // Remove only the previous admin session.
+      // Never delete the customer session.
+      localStorage.removeItem("adminToken");
+      localStorage.removeItem("adminUser");
 
-      localStorage.setItem("token", data.token);
-      localStorage.setItem("user", JSON.stringify(data.user));
+      sessionStorage.removeItem("adminToken");
+      sessionStorage.removeItem("adminUser");
+
+      // Save the admin session independently.
+      localStorage.setItem("adminToken", data.token);
+      localStorage.setItem(
+        "adminUser",
+        JSON.stringify(data.user)
+      );
 
       navigate("/admin/dashboard", { replace: true });
 
@@ -109,7 +119,10 @@ function AdminLogin() {
             type="email"
             placeholder="Enter admin email"
             value={email}
-            onChange={(event) => setEmail(event.target.value)}
+            onChange={(event) =>
+              setEmail(event.target.value)
+            }
+            autoComplete="username"
             required
           />
 
@@ -122,7 +135,10 @@ function AdminLogin() {
             type="password"
             placeholder="Enter your password"
             value={password}
-            onChange={(event) => setPassword(event.target.value)}
+            onChange={(event) =>
+              setPassword(event.target.value)
+            }
+            autoComplete="current-password"
             required
           />
 
