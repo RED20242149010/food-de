@@ -1,5 +1,6 @@
 
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import "./AdminCoupons.css";
 
 const API_URL = "http://localhost:5000/api/admin/coupons";
@@ -16,6 +17,8 @@ const emptyForm = {
 };
 
 function AdminCoupons() {
+  const navigate = useNavigate();
+
   const [coupons, setCoupons] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -26,13 +29,40 @@ function AdminCoupons() {
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
 
-  const token = localStorage.getItem("token");
+  // Get the separate admin token.
+  const getAdminToken = () =>
+    localStorage.getItem("adminToken") ||
+    sessionStorage.getItem("adminToken");
+
+  // Handle expired or unauthorized admin sessions.
+  const handleAdminAuthError = (response) => {
+    if (response.status === 401 || response.status === 403) {
+      localStorage.removeItem("adminToken");
+      localStorage.removeItem("adminUser");
+
+      sessionStorage.removeItem("adminToken");
+      sessionStorage.removeItem("adminUser");
+
+      navigate("/admin/login", { replace: true });
+
+      return true;
+    }
+
+    return false;
+  };
 
   // FETCH COUPONS
   const fetchCoupons = async () => {
     try {
       setLoading(true);
       setError("");
+
+      const token = getAdminToken();
+
+      if (!token) {
+        navigate("/admin/login", { replace: true });
+        return;
+      }
 
       const response = await fetch(API_URL, {
         headers: {
@@ -43,7 +73,11 @@ function AdminCoupons() {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message || "Failed to load coupons");
+        if (handleAdminAuthError(response)) return;
+
+        throw new Error(
+          data.message || "Failed to load coupons"
+        );
       }
 
       setCoupons(data.coupons || []);
@@ -67,6 +101,7 @@ function AdminCoupons() {
     if (!date) return "";
 
     const parsedDate = new Date(date);
+
     const year = parsedDate.getFullYear();
     const month = String(parsedDate.getMonth() + 1).padStart(2, "0");
     const day = String(parsedDate.getDate()).padStart(2, "0");
@@ -122,8 +157,11 @@ function AdminCoupons() {
       setError("");
       setSuccess("");
 
+      const token = getAdminToken();
+
       if (!token) {
-        throw new Error("Please log in again as an admin.");
+        navigate("/admin/login", { replace: true });
+        return;
       }
 
       const couponData = {
@@ -132,9 +170,13 @@ function AdminCoupons() {
         discountValue: Number(form.discountValue),
         minOrderAmount: Number(form.minOrderAmount || 0),
         maxDiscount:
-          form.maxDiscount === "" ? null : Number(form.maxDiscount),
+          form.maxDiscount === ""
+            ? null
+            : Number(form.maxDiscount),
         usageLimit:
-          form.usageLimit === "" ? null : Number(form.usageLimit),
+          form.usageLimit === ""
+            ? null
+            : Number(form.usageLimit),
       };
 
       const url = editingCoupon
@@ -153,7 +195,11 @@ function AdminCoupons() {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message || "Could not save coupon");
+        if (handleAdminAuthError(response)) return;
+
+        throw new Error(
+          data.message || "Could not save coupon"
+        );
       }
 
       setSuccess(
@@ -186,6 +232,13 @@ function AdminCoupons() {
       setError("");
       setSuccess("");
 
+      const token = getAdminToken();
+
+      if (!token) {
+        navigate("/admin/login", { replace: true });
+        return;
+      }
+
       const response = await fetch(`${API_URL}/${id}`, {
         method: "DELETE",
         headers: {
@@ -196,10 +249,15 @@ function AdminCoupons() {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message || "Failed to delete coupon");
+        if (handleAdminAuthError(response)) return;
+
+        throw new Error(
+          data.message || "Failed to delete coupon"
+        );
       }
 
       setSuccess("Coupon deleted successfully!");
+
       await fetchCoupons();
     } catch (err) {
       setError(err.message);
@@ -212,25 +270,41 @@ function AdminCoupons() {
       setError("");
       setSuccess("");
 
-      const response = await fetch(`${API_URL}/${coupon._id}`, {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          isActive: !coupon.isActive,
-        }),
-      });
+      const token = getAdminToken();
+
+      if (!token) {
+        navigate("/admin/login", { replace: true });
+        return;
+      }
+
+      const response = await fetch(
+        `${API_URL}/${coupon._id}`,
+        {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            isActive: !coupon.isActive,
+          }),
+        }
+      );
 
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message || "Could not update coupon status");
+        if (handleAdminAuthError(response)) return;
+
+        throw new Error(
+          data.message || "Could not update coupon status"
+        );
       }
 
       setSuccess(
-        `Coupon ${coupon.isActive ? "deactivated" : "activated"} successfully!`
+        `Coupon ${
+          coupon.isActive ? "deactivated" : "activated"
+        } successfully!`
       );
 
       await fetchCoupons();
@@ -241,7 +315,9 @@ function AdminCoupons() {
 
   // SEARCH FILTER
   const filteredCoupons = coupons.filter((coupon) =>
-    coupon.code.toLowerCase().includes(search.toLowerCase())
+    (coupon.code || "")
+      .toLowerCase()
+      .includes(search.toLowerCase())
   );
 
   // SUMMARY
@@ -250,7 +326,9 @@ function AdminCoupons() {
   ).length;
 
   const expiredCoupons = coupons.filter(
-    (coupon) => new Date(coupon.expiryDate) < new Date()
+    (coupon) =>
+      coupon.expiryDate &&
+      new Date(coupon.expiryDate) < new Date()
   ).length;
 
   return (
@@ -259,18 +337,30 @@ function AdminCoupons() {
       <div className="coupons-header">
         <div>
           <h1>Offers & Coupons</h1>
-          <p>Manage promotional codes and customer discounts.</p>
+          <p>
+            Manage promotional codes and customer discounts.
+          </p>
         </div>
 
-        <button className="add-coupon-btn" onClick={handleAdd}>
+        <button
+          className="add-coupon-btn"
+          onClick={handleAdd}
+        >
           + Create Coupon
         </button>
       </div>
 
       {/* ALERTS */}
-      {error && <div className="coupon-alert error">{error}</div>}
+      {error && (
+        <div className="coupon-alert error">
+          {error}
+        </div>
+      )}
+
       {success && (
-        <div className="coupon-alert success">{success}</div>
+        <div className="coupon-alert success">
+          {success}
+        </div>
       )}
 
       {/* STATISTICS */}
@@ -305,7 +395,9 @@ function AdminCoupons() {
         </div>
 
         {loading ? (
-          <p className="coupon-message">Loading coupons...</p>
+          <p className="coupon-message">
+            Loading coupons...
+          </p>
         ) : filteredCoupons.length === 0 ? (
           <p className="coupon-message">
             No coupons found. Create your first coupon!
@@ -328,6 +420,7 @@ function AdminCoupons() {
               <tbody>
                 {filteredCoupons.map((coupon) => {
                   const expired =
+                    coupon.expiryDate &&
                     new Date(coupon.expiryDate) < new Date();
 
                   return (
@@ -349,9 +442,11 @@ function AdminCoupons() {
                       </td>
 
                       <td>
-                        {new Date(
-                          coupon.expiryDate
-                        ).toLocaleDateString("en-GB")}
+                        {coupon.expiryDate
+                          ? new Date(
+                              coupon.expiryDate
+                            ).toLocaleDateString("en-GB")
+                          : "N/A"}
                       </td>
 
                       <td>
@@ -365,15 +460,15 @@ function AdminCoupons() {
                             expired
                               ? "expired"
                               : coupon.isActive
-                              ? "active"
-                              : "inactive"
+                                ? "active"
+                                : "inactive"
                           }`}
                         >
                           {expired
                             ? "Expired"
                             : coupon.isActive
-                            ? "Active"
-                            : "Inactive"}
+                              ? "Active"
+                              : "Inactive"}
                         </span>
                       </td>
 
@@ -392,7 +487,9 @@ function AdminCoupons() {
                               handleToggleStatus(coupon)
                             }
                           >
-                            {coupon.isActive ? "Disable" : "Enable"}
+                            {coupon.isActive
+                              ? "Disable"
+                              : "Enable"}
                           </button>
 
                           <button
@@ -421,9 +518,14 @@ function AdminCoupons() {
             <div className="coupon-modal-header">
               <div>
                 <h2>
-                  {editingCoupon ? "Edit Coupon" : "Create New Coupon"}
+                  {editingCoupon
+                    ? "Edit Coupon"
+                    : "Create New Coupon"}
                 </h2>
-                <p>Enter the promotional coupon details.</p>
+
+                <p>
+                  Enter the promotional coupon details.
+                </p>
               </div>
 
               <button
@@ -459,6 +561,7 @@ function AdminCoupons() {
                     <option value="percentage">
                       Percentage (%)
                     </option>
+
                     <option value="fixed">
                       Fixed Amount (৳)
                     </option>
@@ -556,8 +659,8 @@ function AdminCoupons() {
                   {saving
                     ? "Saving..."
                     : editingCoupon
-                    ? "Update Coupon"
-                    : "Create Coupon"}
+                      ? "Update Coupon"
+                      : "Create Coupon"}
                 </button>
               </div>
             </form>
