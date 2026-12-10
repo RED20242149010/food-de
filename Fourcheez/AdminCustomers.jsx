@@ -1,23 +1,50 @@
 
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import "./AdminOrders.css";
 
 function AdminCustomers() {
+  const navigate = useNavigate();
+
   const [customers, setCustomers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [selectedCustomer, setSelectedCustomer] = useState(null);
 
+  // Get the admin token.
+  const getAdminToken = () =>
+    localStorage.getItem("adminToken") ||
+    sessionStorage.getItem("adminToken");
+
+  // Handle expired or unauthorized admin sessions.
+  const handleAdminAuthError = (response) => {
+    if (response.status === 401 || response.status === 403) {
+      localStorage.removeItem("adminToken");
+      localStorage.removeItem("adminUser");
+
+      sessionStorage.removeItem("adminToken");
+      sessionStorage.removeItem("adminUser");
+
+      navigate("/admin/login", { replace: true });
+
+      return true;
+    }
+
+    return false;
+  };
+
+  // Fetch all registered customers.
   const fetchCustomers = async () => {
     try {
       setLoading(true);
       setError("");
 
-      const token = localStorage.getItem("token");
+      const token = getAdminToken();
 
       if (!token) {
-        throw new Error("Please log in again as an admin.");
+        navigate("/admin/login", { replace: true });
+        return;
       }
 
       const response = await fetch(
@@ -32,7 +59,11 @@ function AdminCustomers() {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message || "Could not load customers.");
+        if (handleAdminAuthError(response)) return;
+
+        throw new Error(
+          data.message || "Could not load customers."
+        );
       }
 
       setCustomers(data.customers || []);
@@ -47,9 +78,11 @@ function AdminCustomers() {
     fetchCustomers();
   }, []);
 
+  // Format currency.
   const formatMoney = (amount) =>
     `৳${Number(amount || 0).toLocaleString("en-BD")}`;
 
+  // Format customer registration date.
   const formatDate = (date) => {
     if (!date) return "N/A";
 
@@ -60,6 +93,7 @@ function AdminCustomers() {
     });
   };
 
+  // Search customers by name, email, or phone.
   const filteredCustomers = customers.filter((customer) => {
     const name = (customer.name || "").toLowerCase();
     const email = (customer.email || "").toLowerCase();
@@ -73,13 +107,16 @@ function AdminCustomers() {
     );
   });
 
+  // Calculate customer statistics.
   const totalOrders = customers.reduce(
-    (sum, customer) => sum + Number(customer.totalOrders || 0),
+    (sum, customer) =>
+      sum + Number(customer.totalOrders || 0),
     0
   );
 
   const totalSpent = customers.reduce(
-    (sum, customer) => sum + Number(customer.totalSpent || 0),
+    (sum, customer) =>
+      sum + Number(customer.totalSpent || 0),
     0
   );
 
@@ -88,7 +125,9 @@ function AdminCustomers() {
       <div className="admin-orders-header">
         <div>
           <h1>Customers Management</h1>
-          <p>View and manage registered FourCheez customers.</p>
+          <p>
+            View and manage registered FourCheez customers.
+          </p>
         </div>
 
         <button
@@ -100,6 +139,7 @@ function AdminCustomers() {
         </button>
       </div>
 
+      {/* Customer Statistics */}
       <div className="orders-summary">
         <div className="orders-summary-card">
           <span>Total Customers</span>
@@ -117,6 +157,7 @@ function AdminCustomers() {
         </div>
       </div>
 
+      {/* Search */}
       <div className="orders-toolbar">
         <input
           type="text"
@@ -126,13 +167,18 @@ function AdminCustomers() {
         />
       </div>
 
+      {/* Error Message */}
       {error && (
         <div className="orders-error">
           <p>{error}</p>
-          <button onClick={fetchCustomers}>Try Again</button>
+
+          <button onClick={fetchCustomers}>
+            Try Again
+          </button>
         </div>
       )}
 
+      {/* Customers Table */}
       <div className="orders-table-container">
         <table className="orders-table">
           <thead>
@@ -158,7 +204,9 @@ function AdminCustomers() {
               filteredCustomers.map((customer) => (
                 <tr key={customer._id}>
                   <td>
-                    <strong>{customer.name || "Unknown"}</strong>
+                    <strong>
+                      {customer.name || "Unknown"}
+                    </strong>
                   </td>
 
                   <td>{customer.email || "N/A"}</td>
@@ -176,7 +224,9 @@ function AdminCustomers() {
                   <td>
                     <button
                       className="view-order-btn"
-                      onClick={() => setSelectedCustomer(customer)}
+                      onClick={() =>
+                        setSelectedCustomer(customer)
+                      }
                     >
                       View Details
                     </button>
@@ -195,9 +245,11 @@ function AdminCustomers() {
       </div>
 
       <p className="orders-results-count">
-        Showing {filteredCustomers.length} of {customers.length} customers
+        Showing {filteredCustomers.length} of{" "}
+        {customers.length} customers
       </p>
 
+      {/* Customer Details Modal */}
       {selectedCustomer && (
         <div
           className="order-modal-overlay"
@@ -222,19 +274,23 @@ function AdminCustomers() {
             </div>
 
             <div className="order-details-content">
+              {/* Personal Information */}
               <section className="order-detail-section">
                 <h3>Personal Information</h3>
 
                 <p>
-                  <strong>Name:</strong> {selectedCustomer.name || "N/A"}
+                  <strong>Name:</strong>{" "}
+                  {selectedCustomer.name || "N/A"}
                 </p>
 
                 <p>
-                  <strong>Email:</strong> {selectedCustomer.email || "N/A"}
+                  <strong>Email:</strong>{" "}
+                  {selectedCustomer.email || "N/A"}
                 </p>
 
                 <p>
-                  <strong>Phone:</strong> {selectedCustomer.phone || "N/A"}
+                  <strong>Phone:</strong>{" "}
+                  {selectedCustomer.phone || "N/A"}
                 </p>
 
                 <p>
@@ -243,6 +299,7 @@ function AdminCustomers() {
                 </p>
               </section>
 
+              {/* Order Summary */}
               <section className="order-detail-section">
                 <h3>Order Summary</h3>
 
@@ -257,14 +314,17 @@ function AdminCustomers() {
                 </p>
               </section>
 
+              {/* Order History */}
               <section className="order-detail-section">
                 <h3>Order History</h3>
 
                 {selectedCustomer.orders?.length > 0 ? (
                   selectedCustomer.orders.map((order) => (
                     <p key={order._id}>
-                      Order #{order._id.slice(-6).toUpperCase()} —{" "}
-                      {formatMoney(order.total)} — {order.status}
+                      Order #
+                      {order._id.slice(-6).toUpperCase()} —{" "}
+                      {formatMoney(order.total)} —{" "}
+                      {order.status}
                     </p>
                   ))
                 ) : (
@@ -274,7 +334,9 @@ function AdminCustomers() {
             </div>
 
             <div className="order-modal-footer">
-              <button onClick={() => setSelectedCustomer(null)}>
+              <button
+                onClick={() => setSelectedCustomer(null)}
+              >
                 Close
               </button>
             </div>
