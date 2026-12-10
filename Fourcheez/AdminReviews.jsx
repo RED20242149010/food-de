@@ -1,10 +1,21 @@
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import "./AdminReviews.css";
 
 const API_URL = "http://localhost:5000/api/admin/reviews";
 
+// Get the separate admin token
+const getAdminToken = () => {
+  return (
+    localStorage.getItem("adminToken") ||
+    sessionStorage.getItem("adminToken")
+  );
+};
+
 function AdminReviews() {
+  const navigate = useNavigate();
+
   const [reviews, setReviews] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -16,13 +27,37 @@ function AdminReviews() {
   const [replyInputs, setReplyInputs] = useState({});
   const [savingReply, setSavingReply] = useState("");
 
-  const token = localStorage.getItem("token");
+  // Handle expired or invalid admin authentication
+  const handleAdminAuthError = (response) => {
+    if (response.status === 401 || response.status === 403) {
+      localStorage.removeItem("adminToken");
+      localStorage.removeItem("adminUser");
+
+      sessionStorage.removeItem("adminToken");
+      sessionStorage.removeItem("adminUser");
+
+      alert("Your admin session has expired. Please log in again.");
+      navigate("/admin/login");
+      return true;
+    }
+
+    return false;
+  };
 
   // ==========================================
   // FETCH REVIEWS
   // ==========================================
 
-  const fetchReviews = async () => {
+  const fetchReviews = useCallback(async () => {
+    const token = getAdminToken();
+
+    if (!token) {
+      setError("Admin login required. Please log in again.");
+      setLoading(false);
+      navigate("/admin/login");
+      return;
+    }
+
     try {
       setLoading(true);
       setError("");
@@ -33,6 +68,8 @@ function AdminReviews() {
         },
       });
 
+      if (handleAdminAuthError(response)) return;
+
       const data = await response.json();
 
       if (!response.ok) {
@@ -41,33 +78,39 @@ function AdminReviews() {
 
       setReviews(data.reviews || []);
     } catch (err) {
-      setError(err.message);
+      setError(err.message || "Failed to load reviews.");
     } finally {
       setLoading(false);
     }
-  };
+  }, [navigate]);
 
   useEffect(() => {
     fetchReviews();
-  }, []);
+  }, [fetchReviews]);
 
   // ==========================================
   // UPDATE REVIEW STATUS
   // ==========================================
 
   const updateStatus = async (reviewId, status) => {
+    const token = getAdminToken();
+
+    if (!token) {
+      navigate("/admin/login");
+      return;
+    }
+
     try {
-      const response = await fetch(
-        `${API_URL}/${reviewId}/status`,
-        {
-          method: "PATCH",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ status }),
-        }
-      );
+      const response = await fetch(`${API_URL}/${reviewId}/status`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ status }),
+      });
+
+      if (handleAdminAuthError(response)) return;
 
       const data = await response.json();
 
@@ -96,6 +139,13 @@ function AdminReviews() {
 
     if (!confirmed) return;
 
+    const token = getAdminToken();
+
+    if (!token) {
+      navigate("/admin/login");
+      return;
+    }
+
     try {
       const response = await fetch(`${API_URL}/${reviewId}`, {
         method: "DELETE",
@@ -103,6 +153,8 @@ function AdminReviews() {
           Authorization: `Bearer ${token}`,
         },
       });
+
+      if (handleAdminAuthError(response)) return;
 
       const data = await response.json();
 
@@ -130,20 +182,26 @@ function AdminReviews() {
       return;
     }
 
+    const token = getAdminToken();
+
+    if (!token) {
+      navigate("/admin/login");
+      return;
+    }
+
     try {
       setSavingReply(reviewId);
 
-      const response = await fetch(
-        `${API_URL}/${reviewId}/reply`,
-        {
-          method: "PATCH",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ adminReply }),
-        }
-      );
+      const response = await fetch(`${API_URL}/${reviewId}/reply`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ adminReply }),
+      });
+
+      if (handleAdminAuthError(response)) return;
 
       const data = await response.json();
 
@@ -212,7 +270,7 @@ function AdminReviews() {
     totalReviews > 0
       ? (
           reviews.reduce(
-            (total, review) => total + review.rating,
+            (total, review) => total + (Number(review.rating) || 0),
             0
           ) / totalReviews
         ).toFixed(1)
@@ -223,11 +281,13 @@ function AdminReviews() {
   // ==========================================
 
   const renderStars = (rating) => {
+    const safeRating = Math.min(5, Math.max(0, Number(rating) || 0));
+
     return (
       <span className="review-stars">
-        {"★".repeat(rating)}
+        {"★".repeat(safeRating)}
         <span className="empty-stars">
-          {"★".repeat(5 - rating)}
+          {"★".repeat(5 - safeRating)}
         </span>
       </span>
     );
@@ -263,8 +323,9 @@ function AdminReviews() {
         <button
           className="reviews-refresh-btn"
           onClick={fetchReviews}
+          disabled={loading}
         >
-          ↻ Refresh
+          {loading ? "Loading..." : "↻ Refresh"}
         </button>
       </div>
 
@@ -366,9 +427,7 @@ function AdminReviews() {
                   </p>
                 </div>
 
-                <span
-                  className={`review-status ${review.status}`}
-                >
+                <span className={`review-status ${review.status}`}>
                   {review.status}
                 </span>
 
