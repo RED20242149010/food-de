@@ -1,5 +1,6 @@
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
+import { useNavigate } from "react-router-dom";
 import "./AdminOrders.css";
 
 const orderStatuses = [
@@ -12,6 +13,8 @@ const orderStatuses = [
 ];
 
 function AdminOrders() {
+  const navigate = useNavigate();
+
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -20,21 +23,28 @@ function AdminOrders() {
   const [updatingId, setUpdatingId] = useState("");
   const [selectedOrder, setSelectedOrder] = useState(null);
 
-  const token = localStorage.getItem("token");
+  // GET SEPARATE ADMIN TOKEN
+  const getAdminToken = () =>
+    localStorage.getItem("adminToken") ||
+    sessionStorage.getItem("adminToken");
 
   // FETCH ALL ORDERS
-  const fetchOrders = async () => {
+  const fetchOrders = useCallback(async () => {
     try {
       setLoading(true);
       setError("");
 
+      const token = getAdminToken();
+
       if (!token) {
-        throw new Error("Session expired. Please log in again.");
+        navigate("/admin/login", { replace: true });
+        return;
       }
 
       const response = await fetch(
         "http://localhost:5000/api/admin/orders",
         {
+          method: "GET",
           headers: {
             Authorization: `Bearer ${token}`,
           },
@@ -43,26 +53,44 @@ function AdminOrders() {
 
       const data = await response.json();
 
+      if (response.status === 401 || response.status === 403) {
+        localStorage.removeItem("adminToken");
+        localStorage.removeItem("adminUser");
+        sessionStorage.removeItem("adminToken");
+        sessionStorage.removeItem("adminUser");
+
+        navigate("/admin/login", { replace: true });
+        return;
+      }
+
       if (!response.ok) {
         throw new Error(data.message || "Failed to load orders.");
       }
 
       setOrders(data.orders || []);
     } catch (err) {
-      setError(err.message);
+      console.error("ADMIN ORDERS ERROR:", err);
+      setError(err.message || "Failed to load orders.");
     } finally {
       setLoading(false);
     }
-  };
+  }, [navigate]);
 
   useEffect(() => {
     fetchOrders();
-  }, []);
+  }, [fetchOrders]);
 
   // UPDATE ORDER STATUS
   const updateOrderStatus = async (orderId, newStatus) => {
     try {
       setUpdatingId(orderId);
+
+      const token = getAdminToken();
+
+      if (!token) {
+        navigate("/admin/login", { replace: true });
+        return false;
+      }
 
       const response = await fetch(
         `http://localhost:5000/api/admin/orders/${orderId}/status`,
@@ -77,6 +105,16 @@ function AdminOrders() {
       );
 
       const data = await response.json();
+
+      if (response.status === 401 || response.status === 403) {
+        localStorage.removeItem("adminToken");
+        localStorage.removeItem("adminUser");
+        sessionStorage.removeItem("adminToken");
+        sessionStorage.removeItem("adminUser");
+
+        navigate("/admin/login", { replace: true });
+        return false;
+      }
 
       if (!response.ok) {
         throw new Error(data.message || "Could not update order.");
@@ -99,6 +137,7 @@ function AdminOrders() {
 
       return true;
     } catch (err) {
+      console.error("UPDATE ORDER ERROR:", err);
       alert(err.message);
       return false;
     } finally {
@@ -201,6 +240,7 @@ function AdminOrders() {
 
   return (
     <div className="admin-orders">
+
       {/* HEADER */}
       <div className="admin-orders-header">
         <div>
@@ -410,6 +450,7 @@ function AdminOrders() {
             </div>
 
             <div className="order-details-content">
+
               {/* CUSTOMER INFORMATION */}
               <section className="order-detail-section">
                 <h3>Customer Information</h3>
@@ -541,6 +582,7 @@ function AdminOrders() {
                   <strong>{formatMoney(selectedOrder.total)}</strong>
                 </div>
               </section>
+
             </div>
 
             {/* MODAL FOOTER */}
@@ -562,9 +604,11 @@ function AdminOrders() {
                 Close
               </button>
             </div>
+
           </div>
         </div>
       )}
+
     </div>
   );
 }
