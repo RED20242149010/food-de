@@ -1,5 +1,6 @@
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import "./AdminSettings.css";
 
 const API_URL = "http://localhost:5000/api/admin/settings";
@@ -15,13 +16,15 @@ const initialRestaurantSettings = {
   acceptingOrders: true,
 };
 
-function getToken() {
+// Get the separate admin token
+function getAdminToken() {
   return (
-    localStorage.getItem("token") ||
-    sessionStorage.getItem("token")
+    localStorage.getItem("adminToken") ||
+    sessionStorage.getItem("adminToken")
   );
 }
 
+// Safely read JSON responses
 async function readResponse(response) {
   const text = await response.text();
 
@@ -35,6 +38,8 @@ async function readResponse(response) {
 }
 
 function AdminSettings() {
+  const navigate = useNavigate();
+
   const [adminProfile, setAdminProfile] = useState({
     name: "",
     email: "",
@@ -53,49 +58,88 @@ function AdminSettings() {
   const [restaurantMessage, setRestaurantMessage] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
 
-  useEffect(() => {
-    const fetchSettings = async () => {
-      try {
-        const token = getToken();
+  // ==========================================
+  // HANDLE ADMIN AUTHENTICATION ERRORS
+  // ==========================================
 
-        if (!token) {
-          throw new Error("Please sign in as an admin first.");
-        }
+  const handleAdminAuthError = useCallback(
+    (response) => {
+      if (response.status === 401 || response.status === 403) {
+        localStorage.removeItem("adminToken");
+        localStorage.removeItem("adminUser");
 
-        const response = await fetch(API_URL, {
-          method: "GET",
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        });
+        sessionStorage.removeItem("adminToken");
+        sessionStorage.removeItem("adminUser");
 
-        const data = await readResponse(response);
+        alert("Your admin session has expired. Please log in again.");
+        navigate("/admin/login");
 
-        if (!response.ok) {
-          throw new Error(
-            data.message || "Failed to load settings."
-          );
-        }
-
-        setAdminProfile({
-          name: data.admin?.name || "",
-          email: data.admin?.email || "",
-          phone: data.admin?.phone || "",
-        });
-
-        setRestaurantSettings({
-          ...initialRestaurantSettings,
-          ...(data.settings || {}),
-        });
-      } catch (error) {
-        setErrorMessage(error.message);
-      } finally {
-        setLoading(false);
+        return true;
       }
-    };
 
+      return false;
+    },
+    [navigate]
+  );
+
+  // ==========================================
+  // FETCH SETTINGS
+  // ==========================================
+
+  const fetchSettings = useCallback(async () => {
+    try {
+      setLoading(true);
+      setErrorMessage("");
+
+      const token = getAdminToken();
+
+      if (!token) {
+        setErrorMessage("Please sign in as an admin first.");
+        navigate("/admin/login");
+        return;
+      }
+
+      const response = await fetch(API_URL, {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+      if (handleAdminAuthError(response)) return;
+
+      const data = await readResponse(response);
+
+      if (!response.ok) {
+        throw new Error(
+          data.message || "Failed to load settings."
+        );
+      }
+
+      setAdminProfile({
+        name: data.admin?.name || "",
+        email: data.admin?.email || "",
+        phone: data.admin?.phone || "",
+      });
+
+      setRestaurantSettings({
+        ...initialRestaurantSettings,
+        ...(data.settings || {}),
+      });
+    } catch (error) {
+      setErrorMessage(error.message || "Failed to load settings.");
+    } finally {
+      setLoading(false);
+    }
+  }, [navigate, handleAdminAuthError]);
+
+  useEffect(() => {
     fetchSettings();
-  }, []);
+  }, [fetchSettings]);
+
+  // ==========================================
+  // ADMIN PROFILE INPUT
+  // ==========================================
 
   const handleProfileChange = (event) => {
     const { name, value } = event.target;
@@ -106,19 +150,22 @@ function AdminSettings() {
     }));
   };
 
+  // ==========================================
+  // RESTAURANT SETTINGS INPUT
+  // ==========================================
+
   const handleRestaurantChange = (event) => {
     const { name, value, type, checked } = event.target;
 
     setRestaurantSettings((previous) => ({
       ...previous,
-      [name]:
-        type === "checkbox"
-          ? checked
-          : type === "number"
-          ? value
-          : value,
+      [name]: type === "checkbox" ? checked : value,
     }));
   };
+
+  // ==========================================
+  // SAVE ADMIN PROFILE
+  // ==========================================
 
   const saveProfile = async (event) => {
     event.preventDefault();
@@ -128,9 +175,10 @@ function AdminSettings() {
     setErrorMessage("");
 
     try {
-      const token = getToken();
+      const token = getAdminToken();
 
       if (!token) {
+        navigate("/admin/login");
         throw new Error("Please sign in as an admin first.");
       }
 
@@ -142,6 +190,8 @@ function AdminSettings() {
         },
         body: JSON.stringify(adminProfile),
       });
+
+      if (handleAdminAuthError(response)) return;
 
       const data = await readResponse(response);
 
@@ -167,6 +217,10 @@ function AdminSettings() {
     }
   };
 
+  // ==========================================
+  // SAVE RESTAURANT SETTINGS
+  // ==========================================
+
   const saveRestaurantSettings = async (event) => {
     event.preventDefault();
 
@@ -175,9 +229,10 @@ function AdminSettings() {
     setErrorMessage("");
 
     try {
-      const token = getToken();
+      const token = getAdminToken();
 
       if (!token) {
+        navigate("/admin/login");
         throw new Error("Please sign in as an admin first.");
       }
 
@@ -198,6 +253,8 @@ function AdminSettings() {
         },
         body: JSON.stringify(payload),
       });
+
+      if (handleAdminAuthError(response)) return;
 
       const data = await readResponse(response);
 
@@ -222,6 +279,10 @@ function AdminSettings() {
     }
   };
 
+  // ==========================================
+  // LOADING SCREEN
+  // ==========================================
+
   if (loading) {
     return (
       <div className="admin-settings-loading">
@@ -230,14 +291,21 @@ function AdminSettings() {
     );
   }
 
+  // ==========================================
+  // MAIN UI
+  // ==========================================
+
   return (
     <div className="admin-settings">
+
       <div className="admin-settings-heading">
         <div>
           <span className="admin-settings-eyebrow">
             ADMIN CONTROL PANEL
           </span>
+
           <h2>Settings</h2>
+
           <p>
             Manage your administrator profile and restaurant
             information.
@@ -254,6 +322,7 @@ function AdminSettings() {
       {/* ADMIN PROFILE */}
 
       <section className="settings-card">
+
         <div className="settings-card-heading">
           <div className="settings-icon">👤</div>
 
@@ -264,9 +333,12 @@ function AdminSettings() {
         </div>
 
         <form onSubmit={saveProfile}>
+
           <div className="settings-form-grid">
+
             <div className="settings-field">
               <label htmlFor="admin-name">Full Name</label>
+
               <input
                 id="admin-name"
                 type="text"
@@ -280,6 +352,7 @@ function AdminSettings() {
 
             <div className="settings-field">
               <label htmlFor="admin-email">Email Address</label>
+
               <input
                 id="admin-email"
                 type="email"
@@ -293,6 +366,7 @@ function AdminSettings() {
 
             <div className="settings-field">
               <label htmlFor="admin-phone">Phone Number</label>
+
               <input
                 id="admin-phone"
                 type="tel"
@@ -302,6 +376,7 @@ function AdminSettings() {
                 placeholder="Enter your phone number"
               />
             </div>
+
           </div>
 
           {profileMessage && (
@@ -317,12 +392,14 @@ function AdminSettings() {
           >
             {savingProfile ? "Saving..." : "Save Profile"}
           </button>
+
         </form>
       </section>
 
       {/* RESTAURANT INFORMATION */}
 
       <section className="settings-card">
+
         <div className="settings-card-heading">
           <div className="settings-icon">🏪</div>
 
@@ -333,11 +410,14 @@ function AdminSettings() {
         </div>
 
         <form onSubmit={saveRestaurantSettings}>
+
           <div className="settings-form-grid">
+
             <div className="settings-field">
               <label htmlFor="restaurant-name">
                 Restaurant Name
               </label>
+
               <input
                 id="restaurant-name"
                 type="text"
@@ -353,6 +433,7 @@ function AdminSettings() {
               <label htmlFor="restaurant-email">
                 Restaurant Email
               </label>
+
               <input
                 id="restaurant-email"
                 type="email"
@@ -367,6 +448,7 @@ function AdminSettings() {
               <label htmlFor="restaurant-phone">
                 Restaurant Phone
               </label>
+
               <input
                 id="restaurant-phone"
                 type="tel"
@@ -381,6 +463,7 @@ function AdminSettings() {
               <label htmlFor="restaurant-address">
                 Restaurant Address
               </label>
+
               <textarea
                 id="restaurant-address"
                 name="address"
@@ -390,6 +473,7 @@ function AdminSettings() {
                 rows="3"
               />
             </div>
+
           </div>
 
           <div className="settings-section-divider" />
@@ -398,14 +482,19 @@ function AdminSettings() {
 
           <div className="settings-subheading">
             <h3>Order & Delivery Settings</h3>
-            <p>Configure your restaurant's order and delivery rules.</p>
+
+            <p>
+              Configure your restaurant's order and delivery rules.
+            </p>
           </div>
 
           <div className="settings-form-grid">
+
             <div className="settings-field">
               <label htmlFor="delivery-fee">
                 Delivery Fee (৳)
               </label>
+
               <input
                 id="delivery-fee"
                 type="number"
@@ -422,6 +511,7 @@ function AdminSettings() {
               <label htmlFor="minimum-order">
                 Minimum Order Amount (৳)
               </label>
+
               <input
                 id="minimum-order"
                 type="number"
@@ -438,6 +528,7 @@ function AdminSettings() {
               <label htmlFor="delivery-time">
                 Estimated Delivery Time (minutes)
               </label>
+
               <input
                 id="delivery-time"
                 type="number"
@@ -449,11 +540,14 @@ function AdminSettings() {
                 required
               />
             </div>
+
           </div>
 
           <div className="settings-availability">
+
             <div>
               <h4>Accepting New Orders</h4>
+
               <p>
                 Allow customers to place new orders through the
                 restaurant.
@@ -467,11 +561,14 @@ function AdminSettings() {
                 checked={Boolean(restaurantSettings.acceptingOrders)}
                 onChange={handleRestaurantChange}
               />
+
               <span className="settings-toggle-slider" />
             </label>
+
           </div>
 
           <div className="settings-order-status">
+
             <span
               className={
                 restaurantSettings.acceptingOrders
@@ -479,9 +576,11 @@ function AdminSettings() {
                   : "settings-status-dot status-closed"
               }
             />
+
             {restaurantSettings.acceptingOrders
               ? "Restaurant is accepting orders"
               : "Restaurant is not accepting orders"}
+
           </div>
 
           {restaurantMessage && (
@@ -499,8 +598,10 @@ function AdminSettings() {
               ? "Saving..."
               : "Save Restaurant Settings"}
           </button>
+
         </form>
       </section>
+
     </div>
   );
 }
