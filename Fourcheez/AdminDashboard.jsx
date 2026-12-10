@@ -32,22 +32,36 @@ function AdminDashboard() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [showAccountMenu, setShowAccountMenu] = useState(false);
 
-  // ==========================================
   // FETCH DASHBOARD DATA
-  // ==========================================
-
   useEffect(() => {
     const fetchDashboard = async () => {
       try {
         setLoading(true);
         setError("");
 
+        // Read the separate admin token.
         const token =
-          localStorage.getItem("token") ||
-          sessionStorage.getItem("token");
+          localStorage.getItem("adminToken") ||
+          sessionStorage.getItem("adminToken");
 
-        if (!token) {
-          navigate("/admin", { replace: true });
+        const storedAdmin =
+          localStorage.getItem("adminUser") ||
+          sessionStorage.getItem("adminUser");
+
+        if (!token || !storedAdmin) {
+          navigate("/admin/login", { replace: true });
+          return;
+        }
+
+        const admin = JSON.parse(storedAdmin);
+
+        if (String(admin.role || "").toLowerCase() !== "admin") {
+          localStorage.removeItem("adminToken");
+          localStorage.removeItem("adminUser");
+          sessionStorage.removeItem("adminToken");
+          sessionStorage.removeItem("adminUser");
+
+          navigate("/admin/login", { replace: true });
           return;
         }
 
@@ -63,6 +77,16 @@ function AdminDashboard() {
 
         const data = await response.json();
 
+        if (response.status === 401 || response.status === 403) {
+          localStorage.removeItem("adminToken");
+          localStorage.removeItem("adminUser");
+          sessionStorage.removeItem("adminToken");
+          sessionStorage.removeItem("adminUser");
+
+          navigate("/admin/login", { replace: true });
+          return;
+        }
+
         if (!response.ok) {
           throw new Error(
             data.message || "Could not retrieve dashboard data."
@@ -71,6 +95,7 @@ function AdminDashboard() {
 
         setDashboardData(data);
       } catch (err) {
+        console.error("ADMIN DASHBOARD ERROR:", err);
         setError(err.message || "Something went wrong.");
       } finally {
         setLoading(false);
@@ -80,32 +105,25 @@ function AdminDashboard() {
     fetchDashboard();
   }, [refreshKey, navigate]);
 
-  // ==========================================
-  // LOGOUT
-  // ==========================================
-
+  // ADMIN LOGOUT ONLY
   const handleLogout = () => {
-    localStorage.removeItem("token");
-    localStorage.removeItem("user");
+    localStorage.removeItem("adminToken");
+    localStorage.removeItem("adminUser");
 
-    sessionStorage.removeItem("token");
-    sessionStorage.removeItem("user");
+    sessionStorage.removeItem("adminToken");
+    sessionStorage.removeItem("adminUser");
 
-    navigate("/admin", { replace: true });
+    setShowAccountMenu(false);
+
+    navigate("/admin/login", { replace: true });
   };
 
-  // ==========================================
   // FORMAT MONEY
-  // ==========================================
-
   const formatMoney = (amount) => {
     return `৳${Number(amount || 0).toLocaleString("en-BD")}`;
   };
 
-  // ==========================================
   // DASHBOARD STATISTICS
-  // ==========================================
-
   const stats = [
     {
       title: "TOTAL SALES YTD",
@@ -137,15 +155,10 @@ function AdminDashboard() {
   const recentOrders = dashboardData?.recentOrders || [];
   const topFoods = dashboardData?.topFoods || [];
 
-  // ==========================================
-  // MAIN UI
-  // ==========================================
-
   return (
     <div className="admin-layout">
 
       {/* SIDEBAR */}
-
       <aside className="admin-sidebar">
 
         <div className="admin-logo">
@@ -171,7 +184,6 @@ function AdminDashboard() {
       </aside>
 
       {/* MAIN CONTENT */}
-
       <main className="admin-main">
 
         {activePage === "Orders" ? (
@@ -200,7 +212,6 @@ function AdminDashboard() {
           <>
 
             {/* HEADER */}
-
             <header className="admin-header">
 
               <div>
@@ -224,8 +235,7 @@ function AdminDashboard() {
                   {loading ? "Loading..." : "Refresh"}
                 </button>
 
-                {/* ADMIN ACCOUNT BUTTON */}
-
+                {/* ADMIN ACCOUNT */}
                 <div className="admin-account-wrapper">
 
                   <button
@@ -238,9 +248,7 @@ function AdminDashboard() {
                     aria-haspopup="true"
                   >
 
-                    <div className="manager-avatar">
-                      4
-                    </div>
+                    <div className="manager-avatar">4</div>
 
                     <div className="admin-manager-info">
                       <h4>FourCheez Admin</h4>
@@ -254,7 +262,6 @@ function AdminDashboard() {
                   </button>
 
                   {/* ACCOUNT DROPDOWN */}
-
                   {showAccountMenu && (
                     <div className="admin-account-dropdown">
 
@@ -282,7 +289,6 @@ function AdminDashboard() {
             </header>
 
             {/* LOADING */}
-
             {loading && (
               <div className="admin-message">
                 Loading dashboard data...
@@ -290,10 +296,8 @@ function AdminDashboard() {
             )}
 
             {/* ERROR */}
-
             {!loading && error && (
               <div className="admin-error">
-
                 <p>{error}</p>
 
                 <button
@@ -304,44 +308,36 @@ function AdminDashboard() {
                 >
                   Try Again
                 </button>
-
               </div>
             )}
 
             {/* DASHBOARD DATA */}
-
             {!loading && !error && dashboardData && (
               <>
 
                 {/* STATISTICS */}
-
                 <section className="admin-stats">
 
                   {stats.map((stat) => (
                     <div className="stat-card" key={stat.title}>
-
                       <h4>{stat.title}</h4>
-
                       <h2>{stat.value}</h2>
 
                       <span className="stat-description">
                         {stat.change}
                       </span>
-
                     </div>
                   ))}
 
                 </section>
 
                 {/* SALES AND TOP FOODS */}
-
                 <section className="admin-middle">
 
                   <div className="admin-card sales-card">
 
                     <div className="card-heading">
                       <h3>Sales Overview</h3>
-
                       <span className="sales-period">
                         Year to date
                       </span>
@@ -404,7 +400,6 @@ function AdminDashboard() {
                 </section>
 
                 {/* RECENT ORDERS */}
-
                 <section className="admin-card recent-orders">
 
                   <h3>Recent Orders</h3>
