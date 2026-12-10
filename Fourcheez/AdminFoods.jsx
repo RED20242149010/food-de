@@ -1,5 +1,6 @@
 
 import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import "./AdminFoods.css";
 
 const API_URL = "http://localhost:5000/api/admin/foods";
@@ -23,6 +24,8 @@ const emptyForm = {
 };
 
 function AdminFoods() {
+  const navigate = useNavigate();
+
   const [foods, setFoods] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -37,33 +40,68 @@ function AdminFoods() {
 
   const fileInputRef = useRef(null);
 
-  const getToken = () => localStorage.getItem("token");
+  // Get the admin token without using the customer token.
+  const getToken = () =>
+    localStorage.getItem("adminToken") ||
+    sessionStorage.getItem("adminToken");
+
+  // Handle expired or unauthorized admin sessions.
+  const handleAdminAuthError = (response) => {
+    if (response.status === 401 || response.status === 403) {
+      localStorage.removeItem("adminToken");
+      localStorage.removeItem("adminUser");
+
+      sessionStorage.removeItem("adminToken");
+      sessionStorage.removeItem("adminUser");
+
+      navigate("/admin/login", { replace: true });
+
+      return true;
+    }
+
+    return false;
+  };
 
   const getImageUrl = (image) => {
     if (!image) return "";
 
-    if (image.startsWith("http://") || image.startsWith("https://")) {
+    if (
+      image.startsWith("http://") ||
+      image.startsWith("https://")
+    ) {
       return image;
     }
 
     return `${SERVER_URL}${image.startsWith("/") ? "" : "/"}${image}`;
   };
 
+  // Fetch all food items.
   const fetchFoods = async () => {
     try {
       setLoading(true);
       setError("");
 
+      const token = getToken();
+
+      if (!token) {
+        navigate("/admin/login", { replace: true });
+        return;
+      }
+
       const response = await fetch(API_URL, {
         headers: {
-          Authorization: `Bearer ${getToken()}`,
+          Authorization: `Bearer ${token}`,
         },
       });
 
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message || "Failed to load food items");
+        if (handleAdminAuthError(response)) return;
+
+        throw new Error(
+          data.message || "Failed to load food items"
+        );
       }
 
       setFoods(data.foods || []);
@@ -100,13 +138,19 @@ function AdminFoods() {
     }
   };
 
+  // Open the add-food form.
   const openAddForm = () => {
     const nextProductId =
       foods.length > 0
-        ? Math.max(...foods.map((food) => Number(food.productId) || 0)) + 1
+        ? Math.max(
+            ...foods.map(
+              (food) => Number(food.productId) || 0
+            )
+          ) + 1
         : 1;
 
     setEditingFood(null);
+
     setForm({
       ...emptyForm,
       productId: String(nextProductId),
@@ -117,6 +161,7 @@ function AdminFoods() {
     setShowForm(true);
   };
 
+  // Open the edit-food form.
   const openEditForm = (food) => {
     setEditingFood(food);
 
@@ -143,6 +188,7 @@ function AdminFoods() {
     setShowForm(true);
   };
 
+  // Handle form input changes.
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
 
@@ -152,6 +198,7 @@ function AdminFoods() {
     }));
   };
 
+  // Validate selected image.
   const handleImageChange = (e) => {
     const file = e.target.files?.[0];
 
@@ -165,13 +212,17 @@ function AdminFoods() {
     ];
 
     if (!allowedTypes.includes(file.type)) {
-      setError("Please select a JPG, PNG, WEBP, or GIF image.");
+      setError(
+        "Please select a JPG, PNG, WEBP, or GIF image."
+      );
+
       e.target.value = "";
       return;
     }
 
     if (file.size > 5 * 1024 * 1024) {
       setError("Image size must be smaller than 5 MB.");
+
       e.target.value = "";
       return;
     }
@@ -180,9 +231,17 @@ function AdminFoods() {
     setSelectedImage(file);
   };
 
+  // Upload food image using admin authentication.
   const uploadFoodImage = async () => {
     if (!selectedImage) {
       return form.image;
+    }
+
+    const token = getToken();
+
+    if (!token) {
+      navigate("/admin/login", { replace: true });
+      throw new Error("Admin session expired. Please log in again.");
     }
 
     const imageData = new FormData();
@@ -191,7 +250,7 @@ function AdminFoods() {
     const response = await fetch(UPLOAD_URL, {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${getToken()}`,
+        Authorization: `Bearer ${token}`,
       },
       body: imageData,
     });
@@ -199,17 +258,32 @@ function AdminFoods() {
     const data = await response.json();
 
     if (!response.ok) {
-      throw new Error(data.message || "Image upload failed.");
+      if (handleAdminAuthError(response)) {
+        throw new Error(
+          "Admin session expired. Please log in again."
+        );
+      }
+
+      throw new Error(
+        data.message || "Image upload failed."
+      );
     }
 
     return data.image;
   };
 
+  // Add or update a food item.
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    if (!form.name.trim() || !form.category.trim() || form.price === "") {
-      setError("Please enter the food name, category, and price.");
+    if (
+      !form.name.trim() ||
+      !form.category.trim() ||
+      form.price === ""
+    ) {
+      setError(
+        "Please enter the food name, category, and price."
+      );
       return;
     }
 
@@ -237,11 +311,16 @@ function AdminFoods() {
       !Number.isFinite(payload.price) ||
       payload.price < 0
     ) {
-      setError("Please enter a valid product ID and price.");
+      setError(
+        "Please enter a valid product ID and price."
+      );
       return;
     }
 
-    if (payload.rating < 0 || payload.rating > 5) {
+    if (
+      payload.rating < 0 ||
+      payload.rating > 5
+    ) {
       setError("Rating must be between 0 and 5.");
       return;
     }
@@ -249,6 +328,13 @@ function AdminFoods() {
     try {
       setSaving(true);
       setError("");
+
+      const token = getToken();
+
+      if (!token) {
+        navigate("/admin/login", { replace: true });
+        return;
+      }
 
       // Upload the selected image first.
       const uploadedImage = await uploadFoodImage();
@@ -262,7 +348,7 @@ function AdminFoods() {
         method: editingFood ? "PUT" : "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${getToken()}`,
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify(payload),
       });
@@ -270,7 +356,11 @@ function AdminFoods() {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message || "Could not save food item");
+        if (handleAdminAuthError(response)) return;
+
+        throw new Error(
+          data.message || "Could not save food item"
+        );
       }
 
       setShowForm(false);
@@ -286,6 +376,7 @@ function AdminFoods() {
     }
   };
 
+  // Close the food form.
   const closeForm = () => {
     setShowForm(false);
     setEditingFood(null);
@@ -294,6 +385,7 @@ function AdminFoods() {
     setError("");
   };
 
+  // Delete a food item.
   const deleteFood = async (food) => {
     const confirmed = window.confirm(
       `Are you sure you want to delete "${food.name}"?`
@@ -304,17 +396,31 @@ function AdminFoods() {
     try {
       setError("");
 
-      const response = await fetch(`${API_URL}/${food._id}`, {
-        method: "DELETE",
-        headers: {
-          Authorization: `Bearer ${getToken()}`,
-        },
-      });
+      const token = getToken();
+
+      if (!token) {
+        navigate("/admin/login", { replace: true });
+        return;
+      }
+
+      const response = await fetch(
+        `${API_URL}/${food._id}`,
+        {
+          method: "DELETE",
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
 
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message || "Could not delete food item");
+        if (handleAdminAuthError(response)) return;
+
+        throw new Error(
+          data.message || "Could not delete food item"
+        );
       }
 
       await fetchFoods();
@@ -323,25 +429,40 @@ function AdminFoods() {
     }
   };
 
+  // Toggle food availability.
   const toggleAvailability = async (food) => {
     try {
       setError("");
 
-      const response = await fetch(`${API_URL}/${food._id}`, {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${getToken()}`,
-        },
-        body: JSON.stringify({
-          isAvailable: !food.isAvailable,
-        }),
-      });
+      const token = getToken();
+
+      if (!token) {
+        navigate("/admin/login", { replace: true });
+        return;
+      }
+
+      const response = await fetch(
+        `${API_URL}/${food._id}`,
+        {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            isAvailable: !food.isAvailable,
+          }),
+        }
+      );
 
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message || "Could not update availability");
+        if (handleAdminAuthError(response)) return;
+
+        throw new Error(
+          data.message || "Could not update availability"
+        );
       }
 
       await fetchFoods();
@@ -350,6 +471,7 @@ function AdminFoods() {
     }
   };
 
+  // Search food by name or category.
   const filteredFoods = foods.filter((food) => {
     const searchText = search.toLowerCase();
 
@@ -367,10 +489,15 @@ function AdminFoods() {
       <div className="admin-foods-header">
         <div>
           <h2>Food Items</h2>
-          <p>Manage your FourCheez menu and food products.</p>
+          <p>
+            Manage your FourCheez menu and food products.
+          </p>
         </div>
 
-        <button className="add-food-btn" onClick={openAddForm}>
+        <button
+          className="add-food-btn"
+          onClick={openAddForm}
+        >
           + Add New Food
         </button>
       </div>
@@ -384,14 +511,22 @@ function AdminFoods() {
         <div className="food-summary-card">
           <span>Available Items</span>
           <strong>
-            {foods.filter((food) => food.isAvailable !== false).length}
+            {
+              foods.filter(
+                (food) => food.isAvailable !== false
+              ).length
+            }
           </strong>
         </div>
 
         <div className="food-summary-card">
           <span>Unavailable Items</span>
           <strong>
-            {foods.filter((food) => food.isAvailable === false).length}
+            {
+              foods.filter(
+                (food) => food.isAvailable === false
+              ).length
+            }
           </strong>
         </div>
       </div>
@@ -404,17 +539,26 @@ function AdminFoods() {
           onChange={(e) => setSearch(e.target.value)}
         />
 
-        <button onClick={fetchFoods} className="refresh-food-btn">
+        <button
+          onClick={fetchFoods}
+          className="refresh-food-btn"
+        >
           Refresh
         </button>
       </div>
 
-      {error && <div className="food-error">{error}</div>}
+      {error && (
+        <div className="food-error">{error}</div>
+      )}
 
       {showForm && (
         <div className="food-form-card">
           <div className="food-form-heading">
-            <h3>{editingFood ? "Edit Food Item" : "Add New Food Item"}</h3>
+            <h3>
+              {editingFood
+                ? "Edit Food Item"
+                : "Add New Food Item"}
+            </h3>
 
             <button
               type="button"
@@ -535,14 +679,16 @@ function AdminFoods() {
                 />
 
                 <p className="food-image-help">
-                  Choose JPG, PNG, WEBP or GIF. Maximum size: 5 MB.
+                  Choose JPG, PNG, WEBP or GIF.
+                  Maximum size: 5 MB.
                 </p>
 
                 {(imagePreview || form.image) && (
                   <div className="food-image-preview">
                     <img
                       src={
-                        imagePreview || getImageUrl(form.image)
+                        imagePreview ||
+                        getImageUrl(form.image)
                       }
                       alt="Food preview"
                     />
@@ -551,6 +697,7 @@ function AdminFoods() {
                       type="button"
                       onClick={() => {
                         resetImageSelection();
+
                         setForm((previous) => ({
                           ...previous,
                           image: "",
@@ -634,9 +781,13 @@ function AdminFoods() {
       )}
 
       {loading ? (
-        <p className="food-loading">Loading food items...</p>
+        <p className="food-loading">
+          Loading food items...
+        </p>
       ) : filteredFoods.length === 0 ? (
-        <p className="food-empty">No food items found.</p>
+        <p className="food-empty">
+          No food items found.
+        </p>
       ) : (
         <div className="food-table-wrapper">
           <table className="food-table">
@@ -661,11 +812,14 @@ function AdminFoods() {
                           src={getImageUrl(food.image)}
                           alt={food.name}
                           onError={(e) => {
-                            e.currentTarget.style.visibility = "hidden";
+                            e.currentTarget.style.visibility =
+                              "hidden";
                           }}
                         />
                       ) : (
-                        <div className="food-image-placeholder">🍽️</div>
+                        <div className="food-image-placeholder">
+                          🍽️
+                        </div>
                       )}
 
                       <div>
@@ -676,8 +830,12 @@ function AdminFoods() {
                   </td>
 
                   <td>{food.category}</td>
+
                   <td>{formatMoney(food.price)}</td>
-                  <td>⭐ {Number(food.rating || 0).toFixed(1)}</td>
+
+                  <td>
+                    ⭐ {Number(food.rating || 0).toFixed(1)}
+                  </td>
 
                   <td>
                     <button
