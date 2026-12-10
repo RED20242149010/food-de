@@ -1,490 +1,1504 @@
 
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useCart } from "../../context/CartTemp";
 import "./AIAssistant.css";
 
-import beefPastaImage from "../../assets/beef-pasta.png";
+const API_BASE = "http://localhost:5000";
+const MAX_HISTORY_MESSAGES = 12;
 
-// Actual products from your Menu.jsx
-const aiMenuProducts = [
-  {
-    id: 1,
-    name: "Loaded Ultimate Cheez Box",
-    category: "Cheez Boxes",
-    price: 350,
-    calories: 680,
-    vegetarian: false,
-    description:
-      "Gourmet crisp chicken pops, double sausage, gold cheese sauce pool over golden New Market fries.",
-    ingredients: ["Chicken pops", "Sausage", "Golden fries", "Cheese sauce"],
-  },
-  {
-    id: 2,
-    name: "Sausage Blast Cheez Box",
-    category: "Cheez Boxes",
-    price: 260,
-    calories: 590,
-    vegetarian: false,
-    description:
-      "Triple premium sliced sausages, crisp potato wedges, loaded with our trademark cheddar pool.",
-    ingredients: ["Sausages", "Potato wedges", "Cheddar cheese", "Seasoning"],
-  },
-  {
-    id: 3,
-    name: "Gourmet BBQ Beef Pizza",
-    category: "Gourmet Pizza",
-    price: 580,
-    calories: 920,
-    vegetarian: false,
-    description:
-      "Fresh thin crust pizza with shredded BBQ beef brisket, bell peppers, mozzarella, and gouda cheese swirl.",
-    ingredients: [
-      "Pizza crust",
-      "BBQ beef",
-      "Bell peppers",
-      "Mozzarella",
-      "Gouda cheese",
-    ],
-  },
-  {
-    id: 4,
-    name: "Smoked Cheese Steak Burger",
-    category: "Steak Burgers",
-    price: 340,
-    calories: 640,
-    vegetarian: false,
-    description:
-      "Premium beef patty, caramelized onions, smoked provolone cheese, and 4Cheez signature burger sauce.",
-    ingredients: [
-      "Beef patty",
-      "Burger bun",
-      "Smoked cheese",
-      "Onions",
-      "Burger sauce",
-    ],
-  },
-  {
-    id: 5,
-    name: "Oven-Baked Creamy Pasta",
-    category: "Oven-Baked Pasta",
-    price: 290,
-    calories: 580,
-    vegetarian: false,
-    description:
-      "White sauce baked pasta with tender chicken, mushrooms, and a deep layer of caramelized parmesan cheese.",
-    ingredients: [
-      "Pasta",
-      "White sauce",
-      "Chicken",
-      "Mushrooms",
-      "Parmesan cheese",
-    ],
-  },
-  {
-    id: 6,
-    name: "Golden Cheezy Wedges",
-    category: "Sides and Drinks",
-    price: 160,
-    calories: 340,
-    vegetarian: true,
-    description:
-      "Thick-cut crispy seasoned potato wedges drizzled with warm jalapeno cheese dip.",
-    ingredients: ["Potato wedges", "Cheese sauce", "Jalapeno", "Seasoning"],
-  },
-  {
-    id: 7,
-    name: "Garden Fresh Salad",
-    category: "Sides and Drinks",
-    price: 190,
-    calories: 180,
-    vegetarian: true,
-    description:
-      "A fresh garden salad with crisp vegetables and a light dressing.",
-    ingredients: [
-      "Lettuce",
-      "Tomatoes",
-      "Cucumber",
-      "Fresh vegetables",
-      "Dressing",
-    ],
-  },
-  {
-    id: 8,
-    name: "Beefy Cheesy Pasta",
-    category: "Oven-Baked Pasta",
-    price: 320,
-    calories: 620,
-    vegetarian: false,
-    description:
-      "Rich, creamy pasta with savory beef and melted cheese.",
-    ingredients: ["Pasta", "Beef", "Creamy sauce", "Melted cheese"],
-  },
-];
+const localImages = import.meta.glob("../../assets/*", {
+  eager: true,
+  query: "?url",
+  import: "default",
+});
 
-// The recommendation now uses a real menu product.
-const recommendedProduct = aiMenuProducts.find(
-  (product) => product.id === 5
-);
-
-const recommendedFood = {
-  ...recommendedProduct,
-  image: beefPastaImage,
-  rating: 4.8,
-  time: 15,
+const INITIAL_GREETING = {
+  id: "welcome",
+  sender: "assistant",
+  text:
+    "Hello! 👋 I'm your FourCheez Chef Assistant, powered by Gemini.\n\nI can help you explore our menu, find food within your budget, recommend meals based on your previous orders, and check your order status.\n\n I can also remember our recent conversation, so you can ask follow-up questions without repeating everything.\n\nWhat would you like to know?",
+  foods: [],
 };
 
 const quickSuggestions = [
-  "What can I eat under ৳300?",
-  "Suggest a lower-calorie meal",
-  "What should I order based on my previous orders?",
+  "What food can I get under ৳300?",
+  "Suggest a combination under ৳500",
+  "Show me low-calorie foods",
+  "Recommend food based on my previous orders",
+  "What is the status of my latest order?",
+  "What food did I order last time?",
 ];
 
-// Detect budget questions and answer using actual menu prices.
-function getBudgetAnswer(question) {
-  const isBudgetQuestion =
-    /(under|below|within|less than|maximum|max|budget|at most|up to)/i.test(
-      question
-    );
-
-  if (!isBudgetQuestion) return null;
-
-  const amountMatch = question.match(/(?:৳|tk\.?|taka\s*)\s*(\d+)/i) ||
-    question.match(/(\d+)\s*(?:taka|tk|৳)/i);
-
-  if (!amountMatch) return null;
-
-  const budget = Number(amountMatch[1]);
-
-  if (!Number.isFinite(budget)) return null;
-
-  const matchingProducts = aiMenuProducts.filter(
-    (product) => product.price <= budget
+function getCustomerToken() {
+  return (
+    localStorage.getItem("token") ||
+    sessionStorage.getItem("token") ||
+    ""
   );
-
-  if (matchingProducts.length === 0) {
-    return `Sorry! We don't currently have any products priced at or below ৳${budget}.`;
-  }
-
-  const productList = matchingProducts
-    .map(
-      (product) =>
-        `• ${product.name} — ৳${product.price}\n  ${product.description}`
-    )
-    .join("\n\n");
-
-  return `Here are all the 4Cheez products you can get within ৳${budget}:\n\n${productList}\n\nMy recommendation: ${matchingProducts[0].name} at ৳${matchingProducts[0].price}.`;
 }
 
-function AIAssistant() {
-  const { addToCart, cartCount } = useCart();
+// ======================================================
+// IMAGE HELPERS
+// ======================================================
 
-  const [input, setInput] = useState("");
-  const [isLoading, setIsLoading] = useState(false);
-  const [added, setAdded] = useState(false);
+function getImageUrl(image) {
+  if (!image || typeof image !== "string") return "";
 
-  const [messages, setMessages] = useState([
-    {
-      id: 1,
-      type: "assistant",
-      text: "Hello! Welcome to 4Cheez Chef Assistant! 🧀 I'm powered by Gemini. Ask me about our food, ingredients, prices, or recommendations!",
-    },
-  ]);
+  if (
+    image.startsWith("http://") ||
+    image.startsWith("https://") ||
+    image.startsWith("data:")
+  ) {
+    return image;
+  }
 
-  const sendMessage = async (text = input) => {
-    const question = text.trim();
+  if (image.startsWith("/uploads/")) {
+    return `${API_BASE}${image}`;
+  }
 
-    if (!question || isLoading) return;
+  if (image.startsWith("uploads/")) {
+    return `${API_BASE}/${image}`;
+  }
 
-    const userMessage = {
-      id: Date.now(),
-      type: "user",
-      text: question,
+  const imageName = image.split("/").pop();
+
+  const matchingImage = Object.entries(localImages).find(([path]) =>
+    path.toLowerCase().endsWith(`/${imageName.toLowerCase()}`)
+  );
+
+  return matchingImage ? matchingImage[1] : image;
+}
+
+// ======================================================
+// FOOD HELPERS
+// ======================================================
+
+function normalizeFood(food) {
+  if (!food || typeof food !== "object") {
+    return {
+      id: "",
+      name: "FourCheez Food",
+      price: 0,
+      category: "FourCheez Menu",
+      description: "",
+      image: "",
+      ingredients: [],
     };
+  }
 
-    setMessages((previous) => [...previous, userMessage]);
-    setInput("");
+  return {
+    ...food,
+    id: food._id || food.id || food.productId,
+    name: food.name || food.title || "FourCheez Food",
+    price: Number(food.price || 0),
+    category: food.category || "FourCheez Menu",
+    description: food.description || "",
+    image: getImageUrl(food.image || food.imageUrl || food.img),
+    calories: food.calories,
+    prepTime: food.prepTime || food.preparationTime || "",
+    vegetarian: Boolean(food.vegetarian),
+    ingredients: Array.isArray(food.ingredients)
+      ? food.ingredients
+      : [],
+  };
+}
 
-    // Answer budget questions directly from the real menu.
-    const budgetAnswer = getBudgetAnswer(question);
+function extractFoods(data) {
+  if (!data) return [];
 
-    if (budgetAnswer) {
-      setMessages((previous) => [
-        ...previous,
-        {
-          id: Date.now() + 1,
-          type: "assistant",
-          text: budgetAnswer,
-        },
-      ]);
-      return;
+  const possibleLists = [
+    data.foods,
+    data.recommendations,
+    data.menu,
+    data.items,
+    data.combination,
+    data.results,
+  ];
+
+  for (const list of possibleLists) {
+    if (Array.isArray(list)) {
+      return list.map((item) =>
+        normalizeFood(item?.food || item)
+      );
+    }
+  }
+
+  return [];
+}
+
+function formatPrice(price) {
+  return `৳${Number(price || 0).toLocaleString("en-BD")}`;
+}
+
+// ======================================================
+// CONVERSATION HELPERS
+// ======================================================
+
+function buildConversationHistory(messages) {
+  return messages
+    .filter(
+      (message) =>
+        message &&
+        ["user", "assistant"].includes(message.role || message.sender) &&
+        typeof message.text === "string" &&
+        message.text.trim()
+    )
+    .map((message) => ({
+      role: message.role || message.sender,
+      text: message.text.trim().slice(0, 2000),
+    }))
+    .slice(-MAX_HISTORY_MESSAGES);
+}
+
+function getRecentUserMessages(history) {
+  return history
+    .filter((item) => item.role === "user")
+    .map((item) => item.text)
+    .slice(-4);
+}
+
+function getRecentAssistantMessages(history) {
+  return history
+    .filter((item) => item.role === "assistant")
+    .map((item) => item.text)
+    .slice(-4);
+}
+
+function isOrderFollowUp(message, history) {
+  if (!history.length) return false;
+
+  const text = message.toLowerCase();
+
+  const followUpPatterns =
+    /\b(it|its|that|this|same|there|that one|the order|my last one|what about it|and then)\b/i;
+
+  if (!followUpPatterns.test(text)) return false;
+
+  const previousOrderDiscussion = history.some((item) =>
+    /\b(order|payment|paid|delivery|delivered|tracking|transaction|latest order|order status)\b/i.test(
+      item.text
+    )
+  );
+
+  return previousOrderDiscussion;
+}
+
+// ======================================================
+// QUESTION DETECTION
+// ======================================================
+
+function isPersonalizedRecommendationQuestion(message) {
+  const text = message.toLowerCase();
+
+  return (
+    text.includes("previous order") ||
+    text.includes("previous orders") ||
+    text.includes("based on my order") ||
+    text.includes("based on my orders") ||
+    text.includes("based on what i ordered") ||
+    text.includes("based on my history") ||
+    text.includes("recommend for me") ||
+    text.includes("personalized recommendation") ||
+    text.includes("personalised recommendation") ||
+    text.includes("what should i eat") ||
+    text.includes("what should i order") ||
+    text.includes("recommend something for me")
+  );
+}
+
+function isOrderQuestion(message) {
+  const text = message.toLowerCase();
+
+  const keywords = [
+    "my order",
+    "my orders",
+    "latest order",
+    "last order",
+    "previous order",
+    "previous orders",
+    "order status",
+    "track my order",
+    "track order",
+    "what did i order",
+    "what food did i order",
+    "food i ordered",
+    "order history",
+    "payment status",
+    "my payment",
+    "how much did i pay",
+    "how much was my order",
+    "total of my order",
+    "my recent order",
+    "recent orders",
+  ];
+
+  return keywords.some((keyword) => text.includes(keyword));
+}
+
+function isBudgetQuestion(message) {
+  const text = message.toLowerCase();
+
+  return (
+    /\b(under|below|within|less than|up to|maximum|max|budget|spend|spending|have|got)\b/.test(
+      text
+    ) &&
+    (/\d/.test(text) ||
+      text.includes("budget") ||
+      text.includes("money"))
+  );
+}
+
+function isBudgetFollowUp(message, history) {
+  if (!history?.length) return false;
+
+  const text = message.toLowerCase();
+
+  const followUpPattern =
+    /\b(cheaper|less expensive|more affordable|different|another|other|instead|alternative|replace|change|more options|more choices|something else)\b/i;
+
+  if (!followUpPattern.test(text)) return false;
+
+  return history.some(
+    (item) =>
+      item.role === "user" &&
+      typeof item.text === "string" &&
+      isBudgetQuestion(item.text)
+  );
+}
+
+function isMenuQuestion(message) {
+  const text = message.toLowerCase();
+
+  const keywords = [
+    "menu",
+    "food",
+    "foods",
+    "available",
+    "vegetarian",
+    "vegan",
+    "calorie",
+    "calories",
+    "healthy",
+    "popular",
+    "recommended",
+    "recommend",
+    "ingredients",
+    "ingredient",
+    "price",
+    "cheez",
+    "pizza",
+    "burger",
+    "pasta",
+    "salad",
+    "wedges",
+    "fries",
+  ];
+
+  return keywords.some((keyword) => text.includes(keyword));
+}
+
+function isFoodFollowUp(message, history) {
+  if (!history?.length) return false;
+
+  const text = message.toLowerCase();
+
+  const followUpPattern =
+    /\b(it|its|that|this|those|them|that one|the food|the item|the dish|more about it|tell me more|what about|how about)\b/i;
+
+  if (!followUpPattern.test(text)) return false;
+
+  const previousFoodDiscussion = history.some(
+    (item) =>
+      item.role === "assistant" &&
+      /\b(food|foods|menu|ingredients|calories|price|recommended|pasta|burger|pizza|fries|wedges|salad|cheez)\b/i.test(
+        item.text
+      )
+  );
+
+  return previousFoodDiscussion;
+}
+
+// ======================================================
+// LOCAL MENU ANSWERS
+// ======================================================
+
+function getLocalMenuAnswer(message, foods) {
+  const text = message.toLowerCase();
+
+  if (!foods.length) return null;
+
+  if (
+    text.includes("vegetarian") ||
+    text.includes("veg food") ||
+    text.includes("vegetarian food")
+  ) {
+    const vegetarianFoods = foods.filter(
+      (food) => food.vegetarian === true
+    );
+
+    if (!vegetarianFoods.length) {
+      return {
+        reply:
+          "I couldn't find any available vegetarian items in the current menu.",
+        foods: [],
+      };
     }
 
-    setIsLoading(true);
+    return {
+      reply: "Here are the available vegetarian foods from our menu:",
+      foods: vegetarianFoods,
+    };
+  }
+
+  if (
+    text.includes("low calorie") ||
+    text.includes("low-calorie") ||
+    text.includes("healthy food") ||
+    text.includes("fewer calories")
+  ) {
+    const lowCalorieFoods = foods
+      .filter((food) => Number(food.calories) > 0)
+      .sort(
+        (a, b) => Number(a.calories) - Number(b.calories)
+      )
+      .slice(0, 5);
+
+    if (!lowCalorieFoods.length) {
+      return {
+        reply: "I couldn't find calorie information for the menu items.",
+        foods: [],
+      };
+    }
+
+    return {
+      reply: "Here are some lower-calorie options from our menu:",
+      foods: lowCalorieFoods,
+    };
+  }
+
+  if (
+    text.includes("popular food") ||
+    text.includes("popular items") ||
+    text.includes("most popular")
+  ) {
+    const popularFoods = foods
+      .filter((food) => food.popular || food.isRecommended)
+      .slice(0, 5);
+
+    return {
+      reply: "Here are some popular choices from FourCheez:",
+      foods: popularFoods.length ? popularFoods : foods.slice(0, 5),
+    };
+  }
+
+  if (
+    text.includes("show menu") ||
+    text.includes("all food") ||
+    text.includes("all foods") ||
+    text.includes("what is available") ||
+    text.includes("what's available")
+  ) {
+    return {
+      reply: "Here is our current available FourCheez menu:",
+      foods: foods.slice(0, 10),
+    };
+  }
+
+  return null;
+}
+
+// ======================================================
+// FOOD CARD
+// ======================================================
+
+function FoodCard({ food, onAdd, added }) {
+  return (
+    <div className="ai-food-card">
+      <div className="ai-food-image">
+        {food.image ? (
+          <img src={food.image} alt={food.name} />
+        ) : (
+          <div className="ai-food-image-placeholder">🍽️</div>
+        )}
+      </div>
+
+      <div className="ai-food-details">
+        <h4>{food.name}</h4>
+
+        <span className="ai-food-category">
+          {food.category}
+        </span>
+
+        {food.description && <p>{food.description}</p>}
+
+        {food.ingredients?.length > 0 && (
+          <p className="ai-food-ingredients">
+            <strong>Ingredients:</strong>{" "}
+            {food.ingredients.join(", ")}
+          </p>
+        )}
+
+        <div className="ai-food-meta">
+          {food.calories !== undefined &&
+            food.calories !== null && (
+              <span>🔥 {food.calories} kcal</span>
+            )}
+
+          {food.prepTime && <span>⏱️ {food.prepTime}</span>}
+
+          {food.vegetarian && <span>🌱 Vegetarian</span>}
+        </div>
+
+        <div className="ai-food-card-bottom">
+          <strong>{formatPrice(food.price)}</strong>
+
+          <button
+            type="button"
+            onClick={() => onAdd(food)}
+            disabled={added}
+            className="ai-add-cart-btn"
+          >
+            {added ? "Added ✓" : "Add to Cart"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ======================================================
+// RECOMMENDATION LIST
+// ======================================================
+
+function RecommendationList({
+  foods,
+  onAdd,
+  addedFoodIds,
+}) {
+  if (!foods?.length) return null;
+
+  return (
+    <div className="ai-recommendation-list">
+      {foods.map((food, index) => (
+        <FoodCard
+          key={food.id || food._id || `${food.name}-${index}`}
+          food={food}
+          onAdd={onAdd}
+          added={addedFoodIds.includes(String(food.id))}
+        />
+      ))}
+    </div>
+  );
+}
+
+function AssistantMessage({ message }) {
+  return <div className="ai-message-text">{message}</div>;
+}
+
+// ======================================================
+// MAIN AI ASSISTANT
+// ======================================================
+
+function AIAssistant() {
+  const { addToCart } = useCart();
+
+  const [messages, setMessages] = useState([
+    INITIAL_GREETING,
+  ]);
+
+  const [input, setInput] = useState("");
+  const [menuProducts, setMenuProducts] = useState([]);
+  const [menuLoading, setMenuLoading] = useState(true);
+  const [menuError, setMenuError] = useState("");
+
+  const [personalizedFoods, setPersonalizedFoods] = useState([]);
+  const [personalizedInfo, setPersonalizedInfo] = useState("");
+
+  const [budgetFoods, setBudgetFoods] = useState([]);
+  const [budgetInfo, setBudgetInfo] = useState("");
+
+  const [addedFoodIds, setAddedFoodIds] = useState([]);
+  const [addedCombination, setAddedCombination] = useState(false);
+
+  const [loading, setLoading] = useState(false);
+  const [listening, setListening] = useState(false);
+
+  const conversationHistoryRef = useRef([]);
+
+  const messagesEndRef = useRef(null);
+  const inputRef = useRef(null);
+  const recognitionRef = useRef(null);
+
+  // ====================================================
+  // AUTO SCROLL
+  // ====================================================
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({
+      behavior: "smooth",
+    });
+  }, [messages, loading]);
+
+  // ====================================================
+  // ADD FOOD TO CART
+  // ====================================================
+
+  const addFoodToCart = useCallback(
+    (food) => {
+      if (!food) return;
+
+      addToCart(food);
+
+      const id = String(
+        food.id || food._id || food.productId
+      );
+
+      setAddedFoodIds((previous) =>
+        previous.includes(id) ? previous : [...previous, id]
+      );
+    },
+    [addToCart]
+  );
+
+  // ====================================================
+  // LOAD MENU
+  // ====================================================
+
+  const loadMenu = useCallback(async () => {
+    try {
+      setMenuLoading(true);
+      setMenuError("");
+
+      const response = await fetch(`${API_BASE}/api/foods`);
+
+      if (!response.ok) {
+        throw new Error("Unable to load the menu.");
+      }
+
+      const data = await response.json();
+
+      const foods = Array.isArray(data)
+        ? data
+        : data.foods || data.items || [];
+
+      setMenuProducts(
+        foods
+          .filter((food) => food.isAvailable !== false)
+          .map(normalizeFood)
+      );
+    } catch (error) {
+      console.error("Menu loading error:", error);
+      setMenuError("Unable to load the menu right now.");
+    } finally {
+      setMenuLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadMenu();
+  }, [loadMenu]);
+
+  // ====================================================
+  // ADD COMBINATION TO CART
+  // ====================================================
+
+  const addCombinationToCart = (foods) => {
+    if (!foods?.length) return;
+
+    foods.forEach((item) => {
+      const food = normalizeFood(item.food || item);
+      const quantity = Math.max(1, Number(item.quantity || 1));
+
+      for (let i = 0; i < quantity; i += 1) {
+        addToCart(food);
+      }
+    });
+
+    setAddedCombination(true);
+  };
+
+  // ====================================================
+  // PERSONALIZED RECOMMENDATIONS
+  // ====================================================
+
+  const fetchPersonalizedRecommendations = async () => {
+    const token = getCustomerToken();
+
+    if (!token) {
+      return {
+        reply:
+          "Please sign in to your customer account first. Then I can recommend food based on your previous orders.",
+        foods: [],
+      };
+    }
 
     try {
       const response = await fetch(
-        "http://localhost:5000/api/ai/chat",
+        `${API_BASE}/api/ai/recommendations`,
         {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
           },
-          body: JSON.stringify({
-            message: question,
-            products: aiMenuProducts,
-          }),
         }
       );
 
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(
-          data.message || "Something went wrong. Please try again."
-        );
+        return {
+          reply:
+            data.message ||
+            "I couldn't load your personalized recommendations.",
+          foods: [],
+        };
       }
 
-      setMessages((previous) => [
-        ...previous,
-        {
-          id: Date.now() + 1,
-          type: "assistant",
-          text:
-            data.reply ||
-            "Sorry, I couldn't generate a response. Please try again.",
-        },
-      ]);
-    } catch (error) {
-      console.error("AI Assistant error:", error);
+      const foods = extractFoods(data);
 
-      setMessages((previous) => [
-        ...previous,
-        {
-          id: Date.now() + 1,
-          type: "assistant",
-          text:
-            error.message ||
-            "Sorry, I couldn't connect to Gemini. Please try again.",
-        },
-      ]);
-    } finally {
-      setIsLoading(false);
+      setPersonalizedFoods(foods);
+      setPersonalizedInfo(
+        data.reply ||
+          "Recommended based on your previous orders:"
+      );
+
+      return {
+        reply:
+          data.reply ||
+          "Here are some recommendations based on your previous orders:",
+        foods,
+      };
+    } catch (error) {
+      console.error("Personalized recommendation error:", error);
+
+      return {
+        reply:
+          "I couldn't connect to the recommendation service. Please try again.",
+        foods: [],
+      };
     }
   };
 
-  const handleAddToCart = () => {
-    addToCart(recommendedFood);
-    setAdded(true);
+  // ====================================================
+  // BUDGET RECOMMENDATIONS
+  // ====================================================
+
+  const fetchBudgetRecommendations = async (
+    message,
+    conversationHistory
+  ) => {
+    try {
+      const response = await fetch(`${API_BASE}/api/ai/budget`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          message,
+          conversationHistory,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        return {
+          reply:
+            data.message ||
+            "I couldn't find a suitable combination for that budget.",
+          foods: [],
+        };
+      }
+
+      const foods = extractFoods(data);
+
+      setBudgetFoods(foods);
+      setBudgetInfo(data.reply || "");
+
+      const combinationItems = Array.isArray(data.combination)
+        ? data.combination
+        : data.combination === true &&
+            Array.isArray(data.recommendations)
+          ? data.recommendations
+          : [];
+
+      return {
+        reply:
+          data.reply ||
+          "Here are some options within your budget:",
+        foods,
+        combination: combinationItems,
+        total: data.total,
+        remaining: data.remaining,
+      };
+    } catch (error) {
+      console.error("Budget recommendation error:", error);
+
+      return {
+        reply:
+          "I couldn't calculate your budget recommendations right now.",
+        foods: [],
+      };
+    }
   };
 
+  // ====================================================
+  // ORDER ASSISTANT
+  // ====================================================
+
+  const askOrderAssistant = async (
+    message,
+    conversationHistory
+  ) => {
+    const token = getCustomerToken();
+
+    if (!token) {
+      return {
+        reply:
+          "Please sign in to your customer account to check your orders and order history.",
+        foods: [],
+      };
+    }
+
+    try {
+      const response = await fetch(`${API_BASE}/api/ai/orders`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          message,
+          conversationHistory,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        return {
+          reply:
+            data.message ||
+            "I couldn't retrieve your order information.",
+          foods: [],
+        };
+      }
+
+      return {
+        reply:
+          data.reply ||
+          data.answer ||
+          "I couldn't find an answer for that order question.",
+        foods: extractFoods(data),
+      };
+    } catch (error) {
+      console.error("Order assistant error:", error);
+
+      return {
+        reply:
+          "I couldn't connect to the order service. Please try again.",
+        foods: [],
+      };
+    }
+  };
+
+  // ====================================================
+  // GEMINI CHAT WITH CONVERSATION MEMORY
+  // ====================================================
+
+  const askGemini = async (
+    message,
+    conversationHistory
+  ) => {
+    try {
+      const response = await fetch(`${API_BASE}/api/ai/chat`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          message,
+          products: menuProducts,
+          conversationHistory,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        return {
+          reply:
+            data.message ||
+            "Sorry, I couldn't process your question.",
+          foods: [],
+        };
+      }
+
+      return {
+        reply:
+          data.reply ||
+          data.answer ||
+          data.message ||
+          "How else can I help you?",
+        foods: extractFoods(data),
+      };
+    } catch (error) {
+      console.error("Gemini assistant error:", error);
+
+      return {
+        reply:
+          "I'm having trouble connecting right now. Please try again.",
+        foods: [],
+      };
+    }
+  };
+
+  // ====================================================
+  // NEW CHAT
+  // ====================================================
+
+  const startNewChat = () => {
+    if (loading) return;
+
+    if (recognitionRef.current) {
+      recognitionRef.current.stop();
+      recognitionRef.current = null;
+    }
+
+    setListening(false);
+
+    conversationHistoryRef.current = [];
+
+    setMessages([
+      {
+        ...INITIAL_GREETING,
+        id: `welcome-${Date.now()}`,
+      },
+    ]);
+
+    setInput("");
+
+    setPersonalizedFoods([]);
+    setPersonalizedInfo("");
+    setBudgetFoods([]);
+    setBudgetInfo("");
+    setAddedCombination(false);
+
+    inputRef.current?.focus();
+  };
+
+  // ====================================================
+  // SEND MESSAGE
+  // ====================================================
+
+  const sendMessage = async (messageText = input) => {
+    const message = String(messageText || "").trim();
+
+    if (!message || loading) return;
+
+    const conversationHistory = [
+      ...conversationHistoryRef.current,
+    ];
+
+    const userMessage = {
+      id: `user-${Date.now()}`,
+      sender: "user",
+      text: message,
+      foods: [],
+    };
+
+    setMessages((previous) => [
+      ...previous,
+      userMessage,
+    ]);
+
+    setInput("");
+    setLoading(true);
+
+    setPersonalizedFoods([]);
+    setPersonalizedInfo("");
+    setBudgetFoods([]);
+    setBudgetInfo("");
+    setAddedCombination(false);
+
+    let result;
+
+    try {
+      const personalizedQuestion =
+        isPersonalizedRecommendationQuestion(message);
+
+      const orderQuestion =
+        isOrderQuestion(message) ||
+        isOrderFollowUp(message, conversationHistory);
+
+      const budgetQuestion =
+        isBudgetQuestion(message) ||
+        isBudgetFollowUp(message, conversationHistory);
+
+      const foodFollowUp =
+        isFoodFollowUp(message, conversationHistory);
+
+      const menuQuestion =
+        isMenuQuestion(message) || foodFollowUp;
+
+      if (personalizedQuestion) {
+        result = await fetchPersonalizedRecommendations();
+      } else if (orderQuestion) {
+        result = await askOrderAssistant(
+          message,
+          conversationHistory
+        );
+      } else if (budgetQuestion) {
+        result = await fetchBudgetRecommendations(
+          message,
+          conversationHistory
+        );
+      } else if (menuQuestion) {
+        const localAnswer = getLocalMenuAnswer(
+          message,
+          menuProducts
+        );
+
+        if (localAnswer && !foodFollowUp) {
+          result = localAnswer;
+        } else {
+          result = await askGemini(
+            message,
+            conversationHistory
+          );
+        }
+      } else {
+        result = await askGemini(
+          message,
+          conversationHistory
+        );
+      }
+
+      const assistantReply =
+        result?.reply || "How else can I help you?";
+
+      const assistantMessage = {
+        id: `assistant-${Date.now()}`,
+        sender: "assistant",
+        text: assistantReply,
+        foods: result?.foods || [],
+        combination: result?.combination || [],
+        total: result?.total,
+        remaining: result?.remaining,
+      };
+
+      const recommendedFoodNames = [
+        ...(result?.foods || []).map((food) => food.name),
+
+        ...(result?.combination || []).map((item) =>
+          normalizeFood(item.food || item).name
+        ),
+      ];
+
+      const uniqueFoodNames = [
+        ...new Set(recommendedFoodNames.filter(Boolean)),
+      ];
+
+      const assistantHistoryText = uniqueFoodNames.length
+        ? `${assistantReply}\nRecommended food items: ${uniqueFoodNames.join(", ")}`
+        : assistantReply;
+
+      conversationHistoryRef.current = [
+        ...conversationHistory,
+        {
+          role: "user",
+          text: message,
+        },
+        {
+          role: "assistant",
+          text: assistantHistoryText,
+        },
+      ].slice(-MAX_HISTORY_MESSAGES);
+
+      setMessages((previous) => [
+        ...previous,
+        assistantMessage,
+      ]);
+    } catch (error) {
+      console.error("Message sending error:", error);
+
+      const errorReply =
+        "Sorry! Something went wrong. Please try asking again.";
+
+      conversationHistoryRef.current = [
+        ...conversationHistory,
+        {
+          role: "user",
+          text: message,
+        },
+        {
+          role: "assistant",
+          text: errorReply,
+        },
+      ].slice(-MAX_HISTORY_MESSAGES);
+
+      setMessages((previous) => [
+        ...previous,
+        {
+          id: `error-${Date.now()}`,
+          sender: "assistant",
+          text: errorReply,
+          foods: [],
+        },
+      ]);
+    } finally {
+      setLoading(false);
+      inputRef.current?.focus();
+    }
+  };
+
+  // ====================================================
+  // VOICE RECOGNITION
+  // ====================================================
+
+  const startVoiceRecognition = () => {
+    const SpeechRecognition =
+      window.SpeechRecognition ||
+      window.webkitSpeechRecognition;
+
+    if (!SpeechRecognition) {
+      alert(
+        "Voice recognition is not supported in this browser. Please use Google Chrome."
+      );
+      return;
+    }
+
+    if (listening) {
+      recognitionRef.current?.stop();
+      setListening(false);
+      return;
+    }
+
+    const recognition = new SpeechRecognition();
+
+    recognition.lang = "en-US";
+    recognition.continuous = false;
+    recognition.interimResults = false;
+
+    recognition.onstart = () => {
+      setListening(true);
+    };
+
+    recognition.onresult = (event) => {
+      const transcript =
+        event.results[0][0].transcript;
+
+      setInput(transcript);
+    };
+
+    recognition.onerror = (event) => {
+      console.error("Voice recognition error:", event.error);
+      setListening(false);
+    };
+
+    recognition.onend = () => {
+      setListening(false);
+    };
+
+    recognitionRef.current = recognition;
+    recognition.start();
+  };
+
+  // ====================================================
+  // KEYBOARD
+  // ====================================================
+
+  const handleKeyDown = (event) => {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      sendMessage();
+    }
+  };
+
+  // ====================================================
+  // RENDER FOOD CARDS
+  // ====================================================
+
+  const renderMessageFoods = (message) => {
+    if (!message.foods?.length) return null;
+
+    return (
+      <RecommendationList
+        foods={message.foods}
+        onAdd={addFoodToCart}
+        addedFoodIds={addedFoodIds}
+      />
+    );
+  };
+
+  // ====================================================
+  // UI
+  // ====================================================
+
   return (
-    <main className="ai-page">
-      <div className="ai-container">
-        <section className="ai-chat-column">
-          <header className="ai-assistant-heading">
-            <div className="ai-logo">4</div>
+    <div className="ai-assistant-page">
+      <div className="ai-assistant-container">
+        <div className="ai-assistant-header">
+          <div className="ai-assistant-header-left">
+            <div className="ai-assistant-avatar">
+              🤖
+            </div>
 
             <div>
-              <h1>4Cheez Chef Assistant</h1>
-              <p>Powered by Gemini</p>
+              <h2>FourCheez Chef Assistant</h2>
+
+              <p>
+                <span className="ai-online-dot"></span>
+                Powered by Gemini · Conversation Memory
+              </p>
             </div>
+          </div>
 
-            <span className="ai-online-status">
-              {isLoading ? "THINKING..." : "ONLINE"}
-            </span>
-          </header>
+          <div className="ai-header-actions">
+            <button
+              type="button"
+              className="ai-menu-link"
+              onClick={startNewChat}
+              disabled={loading}
+              title="Clear this conversation and start again"
+            >
+              + New Chat
+            </button>
 
-          <section
-            className="ai-chat-window"
-            aria-label="Chef assistant conversation"
-          >
+            <Link to="/menu" className="ai-menu-link">
+              Explore Menu
+            </Link>
+          </div>
+        </div>
+
+        <div className="ai-assistant-content">
+          <div className="ai-chat-area">
             <div className="ai-messages">
               {messages.map((message) => (
-                <article
-                  className={`ai-message ${
-                    message.type === "user"
-                      ? "ai-user-message"
-                      : "ai-chef-message"
-                  }`}
+                <div
                   key={message.id}
+                  className={`ai-message-row ${
+                    message.sender === "user"
+                      ? "ai-user-row"
+                      : "ai-assistant-row"
+                  }`}
                 >
-                  <p style={{ whiteSpace: "pre-line" }}>
-                    {message.text}
-                  </p>
-                </article>
+                  {message.sender === "assistant" && (
+                    <div className="ai-small-avatar">
+                      🤖
+                    </div>
+                  )}
+
+                  <div
+                    className={`ai-message-bubble ${
+                      message.sender === "user"
+                        ? "ai-user-message"
+                        : "ai-assistant-message"
+                    }`}
+                  >
+                    <AssistantMessage message={message.text} />
+
+                    {renderMessageFoods(message)}
+
+                    {message.combination?.length > 0 && (
+                      <div className="ai-combination">
+                        <h4>Your budget combination</h4>
+
+                        {message.combination.map(
+                          (item, index) => {
+                            const food = normalizeFood(
+                              item.food || item
+                            );
+
+                            const quantity = Number(
+                              item.quantity || 1
+                            );
+
+                            return (
+                              <div
+                                className="ai-combination-item"
+                                key={
+                                  food.id ||
+                                  `${food.name}-${index}`
+                                }
+                              >
+                                <span>
+                                  {food.name} × {quantity}
+                                </span>
+
+                                <strong>
+                                  {formatPrice(
+                                    food.price * quantity
+                                  )}
+                                </strong>
+                              </div>
+                            );
+                          }
+                        )}
+
+                        {message.total !== undefined && (
+                          <div className="ai-combination-total">
+                            <span>Total</span>
+
+                            <strong>
+                              {formatPrice(message.total)}
+                            </strong>
+                          </div>
+                        )}
+
+                        {message.remaining !== undefined && (
+                          <p className="ai-combination-remaining">
+                            Remaining:{" "}
+                            {formatPrice(message.remaining)}
+                          </p>
+                        )}
+
+                        <button
+                          type="button"
+                          className="ai-add-combination-btn"
+                          onClick={() =>
+                            addCombinationToCart(
+                              message.combination
+                            )
+                          }
+                          disabled={addedCombination}
+                        >
+                          {addedCombination
+                            ? "Added to Cart ✓"
+                            : "Add Entire Combination to Cart"}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
               ))}
 
-              {isLoading && (
-                <article
-                  className="ai-message ai-chef-message"
-                  aria-live="polite"
-                >
-                  <p>Gemini Chef is preparing your answer... 🧀</p>
-                </article>
+              {loading && (
+                <div className="ai-message-row ai-assistant-row">
+                  <div className="ai-small-avatar">
+                    🤖
+                  </div>
+
+                  <div className="ai-message-bubble ai-assistant-message ai-typing">
+                    <span></span>
+                    <span></span>
+                    <span></span>
+                  </div>
+                </div>
               )}
-            </div>
-          </section>
 
-          <section className="ai-quick-suggestions">
-            <h2>QUICK SUGGESTIONS</h2>
-
-            <div className="ai-suggestion-list">
-              {quickSuggestions.map((suggestion) => (
-                <button
-                  type="button"
-                  key={suggestion}
-                  onClick={() => sendMessage(suggestion)}
-                  disabled={isLoading}
-                >
-                  {suggestion}
-                </button>
-              ))}
-            </div>
-          </section>
-
-          <form
-            className="ai-input-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              sendMessage();
-            }}
-          >
-            <input
-              type="text"
-              value={input}
-              onChange={(event) => setInput(event.target.value)}
-              placeholder="Ask Gemini Chef for customized cheesiness..."
-              aria-label="Ask the chef assistant"
-              disabled={isLoading}
-            />
-
-            <button
-              type="submit"
-              disabled={isLoading || !input.trim()}
-            >
-              {isLoading ? "Thinking..." : "Send Ask"}
-            </button>
-          </form>
-        </section>
-
-        <aside className="ai-recommendation-column">
-          <h2>Assistant Recommendations</h2>
-
-          <article className="ai-food-card">
-            <div className="ai-food-image-wrapper">
-              <img
-                src={recommendedFood.image}
-                alt={recommendedFood.name}
-                className="ai-food-image"
-              />
+              <div ref={messagesEndRef} />
             </div>
 
-            <div className="ai-food-card-content">
-              <div className="ai-food-card-meta">
-                <span className="ai-recommendation-badge">
-                  TOP RECS FOR YOU
-                </span>
+            <div className="ai-quick-suggestions">
+              <p>Try asking:</p>
 
-                <span className="ai-rating">
-                  <span>★</span> {recommendedFood.rating}
-                </span>
+              <div className="ai-suggestion-list">
+                {quickSuggestions.map((suggestion) => (
+                  <button
+                    type="button"
+                    key={suggestion}
+                    onClick={() => sendMessage(suggestion)}
+                    disabled={loading}
+                  >
+                    {suggestion}
+                  </button>
+                ))}
               </div>
+            </div>
 
-              <h3>{recommendedFood.name}</h3>
+            <div className="ai-input-area">
+              <input
+                ref={inputRef}
+                type="text"
+                value={input}
+                onChange={(event) =>
+                  setInput(event.target.value)
+                }
+                onKeyDown={handleKeyDown}
+                placeholder="Ask me anything about FourCheez..."
+                disabled={loading}
+              />
 
-              <p className="ai-food-description">
-                {recommendedFood.description}
+              <button
+                type="button"
+                className={`ai-voice-btn ${
+                  listening ? "ai-listening" : ""
+                }`}
+                onClick={startVoiceRecognition}
+                title="Voice search"
+                disabled={loading}
+              >
+                {listening ? "🔴" : "🎤"}
+              </button>
+
+              <button
+                type="button"
+                className="ai-send-btn"
+                onClick={() => sendMessage()}
+                disabled={!input.trim() || loading}
+              >
+                Send
+              </button>
+            </div>
+
+            {listening && (
+              <p className="ai-listening-text">
+                Listening... Speak now.
+              </p>
+            )}
+          </div>
+
+          <aside className="ai-sidebar">
+            <div className="ai-sidebar-card">
+              <h3>🍔 About FourCheez</h3>
+
+              <p>
+                Your favorite destination for delicious
+                cheesy meals, burgers, pizzas, pasta, sides,
+                and more.
               </p>
 
-              <div className="ai-recommendation-reason">
-                <strong>Why?</strong> A creamy, cheesy pasta option
-                made with chicken, mushrooms, and parmesan cheese.
-              </div>
+              <Link to="/menu">
+                Browse Full Menu →
+              </Link>
+            </div>
 
-              <div className="ai-food-details">
-                <span>{recommendedFood.calories} Calories</span>
-                <span>{recommendedFood.time} Mins Delivery</span>
-              </div>
+            <div className="ai-sidebar-card">
+              <h3>✨ Personalized Recommendations</h3>
 
-              <div className="ai-food-card-bottom">
-                <strong className="ai-food-price">
-                  ৳{recommendedFood.price}
-                </strong>
+              <p>
+                Get food recommendations based on your
+                previous orders.
+              </p>
+
+              <button
+                type="button"
+                onClick={() =>
+                  sendMessage(
+                    "Recommend food based on my previous orders"
+                  )
+                }
+                disabled={loading}
+              >
+                Get My Recommendations
+              </button>
+
+              {personalizedInfo && (
+                <p className="ai-sidebar-info">
+                  {personalizedInfo}
+                </p>
+              )}
+
+              {personalizedFoods.length > 0 && (
+                <RecommendationList
+                  foods={personalizedFoods}
+                  onAdd={addFoodToCart}
+                  addedFoodIds={addedFoodIds}
+                />
+              )}
+            </div>
+
+            <div className="ai-sidebar-card">
+              <h3>💰 Budget Recommendations</h3>
+
+              <p>
+                Tell me your budget and I'll find food
+                combinations for you.
+              </p>
+
+              <button
+                type="button"
+                onClick={() =>
+                  sendMessage(
+                    "Suggest a combination under ৳500"
+                  )
+                }
+                disabled={loading}
+              >
+                Find Food Under ৳500
+              </button>
+
+              {budgetInfo && (
+                <p className="ai-sidebar-info">
+                  {budgetInfo}
+                </p>
+              )}
+
+              {budgetFoods.length > 0 && (
+                <RecommendationList
+                  foods={budgetFoods}
+                  onAdd={addFoodToCart}
+                  addedFoodIds={addedFoodIds}
+                />
+              )}
+            </div>
+
+            <div className="ai-sidebar-card">
+              <h3>📦 Track Your Order</h3>
+
+              <p>
+                Ask me about your latest order, food items,
+                payment, or order progress.
+              </p>
+
+              <button
+                type="button"
+                onClick={() =>
+                  sendMessage(
+                    "What is the status of my latest order?"
+                  )
+                }
+                disabled={loading}
+              >
+                Check Latest Order
+              </button>
+
+              <Link to="/orders">
+                View My Orders →
+              </Link>
+            </div>
+
+            {menuLoading && (
+              <div className="ai-sidebar-card">
+                Loading menu...
+              </div>
+            )}
+
+            {menuError && (
+              <div className="ai-sidebar-card">
+                <p>{menuError}</p>
 
                 <button
                   type="button"
-                  onClick={handleAddToCart}
+                  onClick={loadMenu}
                 >
-                  {added ? "Add Another" : "Add to Cart"}
+                  Try Again
                 </button>
               </div>
-
-              {added && (
-                <p className="ai-added-message" role="status">
-                  Added to cart! Your cart has {cartCount}{" "}
-                  {cartCount === 1 ? "item" : "items"}.{" "}
-                  <Link to="/cart">View cart</Link>
-                </p>
-              )}
-            </div>
-          </article>
-        </aside>
-      </div>
-
-      <footer className="ai-footer">
-        <div className="ai-footer-top">
-          <div className="ai-footer-brand">
-            <Link to="/" className="ai-footer-logo">
-              <span>4</span>
-              <strong>cheez</strong>
-            </Link>
-
-            <p>
-              Indulge in the cheesiest boxes, gourmet pizzas, and
-              oven-baked pastas right in the heart of Khulna. Melty
-              goodness delivered straight to your door.
-            </p>
-          </div>
-
-          <div className="ai-footer-column">
-            <h3>OUR MENU</h3>
-            <Link to="/menu">Cheez Boxes</Link>
-            <Link to="/menu">Gourmet Pizzas</Link>
-            <Link to="/menu">Oven-Baked Pastas</Link>
-            <Link to="/menu">Steak Burgers</Link>
-          </div>
-
-          <div className="ai-footer-column">
-            <h3>HELP &amp; SUPPORT</h3>
-            <Link to="/account">Track Order</Link>
-            <Link to="/ai-assistant">AI Assistant Guide</Link>
-            <Link to="/account">Terms of Service</Link>
-            <Link to="/account">Privacy Policy</Link>
-          </div>
-
-          <div className="ai-footer-column">
-            <h3>CONTACT US</h3>
-            <span>Khulna New Market, Block B</span>
-            <span>Phone: +880 1712-444333</span>
-            <span>Email: hello@4cheez.com</span>
-          </div>
+            )}
+          </aside>
         </div>
 
-        <div className="ai-footer-bottom">
+        <div className="ai-assistant-footer">
           <p>
-            © {new Date().getFullYear()} 4Cheez Restaurant, Khulna.
-            All rights reserved.
+            FourCheez Chef Assistant · Powered by Gemini
           </p>
 
-          <div className="ai-social-links">
-            <span>f</span>
-            <span>◎</span>
-            <span>▷</span>
-          </div>
+          <p>
+            Your conversation memory lasts until you start
+            a new chat or leave this page.
+          </p>
+
+          <p>
+            AI responses may occasionally be inaccurate.
+            Please confirm important order details.
+          </p>
         </div>
-      </footer>
-    </main>
+      </div>
+    </div>
   );
 }
 
