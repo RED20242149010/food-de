@@ -1,9 +1,18 @@
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import "./AdminRecommendations.css";
 
 const API_URL = "http://localhost:5000/api/admin/recommendations";
 const SERVER_URL = "http://localhost:5000";
+
+// Get the separate admin token
+const getAdminToken = () => {
+  return (
+    localStorage.getItem("adminToken") ||
+    sessionStorage.getItem("adminToken")
+  );
+};
 
 // Safely read JSON responses
 async function readResponse(response) {
@@ -21,6 +30,8 @@ async function readResponse(response) {
 }
 
 function AdminRecommendations() {
+  const navigate = useNavigate();
+
   const [foods, setFoods] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -29,20 +40,42 @@ function AdminRecommendations() {
   const [filter, setFilter] = useState("All");
 
   // ==========================================
+  // HANDLE ADMIN AUTHENTICATION ERRORS
+  // ==========================================
+
+  const handleAdminAuthError = (response) => {
+    if (response.status === 401 || response.status === 403) {
+      localStorage.removeItem("adminToken");
+      localStorage.removeItem("adminUser");
+
+      sessionStorage.removeItem("adminToken");
+      sessionStorage.removeItem("adminUser");
+
+      alert("Your admin session has expired. Please log in again.");
+      navigate("/admin/login");
+
+      return true;
+    }
+
+    return false;
+  };
+
+  // ==========================================
   // FETCH FOOD ITEMS
   // ==========================================
 
-  const fetchFoods = async () => {
+  const fetchFoods = useCallback(async () => {
     try {
       setLoading(true);
       setError("");
 
-      const token =
-        localStorage.getItem("token") ||
-        sessionStorage.getItem("token");
+      const token = getAdminToken();
 
       if (!token) {
-        throw new Error("Please log in again as an admin.");
+        setError("Please log in again as an admin.");
+        setLoading(false);
+        navigate("/admin/login");
+        return;
       }
 
       const response = await fetch(API_URL, {
@@ -52,6 +85,8 @@ function AdminRecommendations() {
           Accept: "application/json",
         },
       });
+
+      if (handleAdminAuthError(response)) return;
 
       const data = await readResponse(response);
 
@@ -68,11 +103,11 @@ function AdminRecommendations() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [navigate]);
 
   useEffect(() => {
     fetchFoods();
-  }, []);
+  }, [fetchFoods]);
 
   // ==========================================
   // TOGGLE RECOMMENDATION STATUS
@@ -83,12 +118,11 @@ function AdminRecommendations() {
       setUpdatingId(food._id);
       setError("");
 
-      const token =
-        localStorage.getItem("token") ||
-        sessionStorage.getItem("token");
+      const token = getAdminToken();
 
       if (!token) {
-        throw new Error("Please log in again as an admin.");
+        navigate("/admin/login");
+        return;
       }
 
       const newStatus = !food.isRecommended;
@@ -104,6 +138,8 @@ function AdminRecommendations() {
           isRecommended: newStatus,
         }),
       });
+
+      if (handleAdminAuthError(response)) return;
 
       const data = await readResponse(response);
 
@@ -188,6 +224,7 @@ function AdminRecommendations() {
       </div>
 
       <div className="recommendation-stats">
+
         <div className="recommendation-stat-card">
           <span>Total Food Items</span>
           <h2>{foods.length}</h2>
@@ -202,9 +239,11 @@ function AdminRecommendations() {
           <span>Not Recommended</span>
           <h2>{foods.length - recommendedCount}</h2>
         </div>
+
       </div>
 
       <div className="recommendation-toolbar">
+
         <input
           type="text"
           placeholder="Search food items..."
@@ -220,6 +259,7 @@ function AdminRecommendations() {
           <option value="Recommended">Recommended</option>
           <option value="Not Recommended">Not Recommended</option>
         </select>
+
       </div>
 
       {error && (
@@ -241,12 +281,16 @@ function AdminRecommendations() {
         </div>
       ) : (
         <div className="recommendation-food-grid">
+
           {filteredFoods.map((food) => (
+
             <div
               className="recommendation-food-card"
               key={food._id}
             >
+
               <div className="recommendation-image-wrapper">
+
                 {food.image ? (
                   <img
                     src={getImageUrl(food.image)}
@@ -272,9 +316,11 @@ function AdminRecommendations() {
                     ? "Recommended"
                     : "Not Recommended"}
                 </span>
+
               </div>
 
               <div className="recommendation-food-details">
+
                 <span className="recommendation-category">
                   {food.category || "Uncategorized"}
                 </span>
@@ -286,6 +332,7 @@ function AdminRecommendations() {
                 </p>
 
                 <div className="recommendation-food-info">
+
                   <strong>
                     ৳{Number(food.price || 0).toLocaleString("en-BD")}
                   </strong>
@@ -293,6 +340,7 @@ function AdminRecommendations() {
                   <span>
                     ⭐ {Number(food.rating || 0).toFixed(1)}
                   </span>
+
                 </div>
 
                 {!food.isAvailable && (
@@ -321,11 +369,16 @@ function AdminRecommendations() {
                     ? "Add to Recommendations"
                     : "Food Unavailable"}
                 </button>
+
               </div>
+
             </div>
+
           ))}
+
         </div>
       )}
+
     </div>
   );
 }
