@@ -1,3 +1,4 @@
+
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useCart } from "../../context/CartTemp";
@@ -6,9 +7,12 @@ import "./Checkout.css";
 import goldenWedges from "../../assets/Golden Cheezy Wedges.png";
 import gardenSalad from "../../assets/garden-salad.png";
 
+const API_URL = "http://localhost:5000";
+
 const defaultAddress = {
   area: "Khulna New Market Area",
-  street: "Flat 3B, building 14, Road 2, New Market residential area, Khulna",
+  street:
+    "Flat 3B, building 14, Road 2, New Market residential area, Khulna",
   contact: "Sajid Ahmed",
   phone: "+880 1819-246810",
 };
@@ -20,48 +24,147 @@ function Checkout() {
   const [fulfillment, setFulfillment] = useState("delivery");
   const [payment, setPayment] = useState("cash");
   const [address, setAddress] = useState(defaultAddress);
+
   const [notes, setNotes] = useState(
     "Please bring extra napkins. Call me when you reach the building."
   );
+
+  // Coupon states
   const [promoInput, setPromoInput] = useState("");
-  const [promoApplied, setPromoApplied] = useState(false);
+  const [appliedCoupon, setAppliedCoupon] = useState(null);
+  const [discount, setDiscount] = useState(0);
   const [promoMessage, setPromoMessage] = useState("");
+  const [isValidatingPromo, setIsValidatingPromo] =
+    useState(false);
+
   const [editingArea, setEditingArea] = useState(false);
   const [orderPlaced, setOrderPlaced] = useState(false);
 
-  const subtotal = cartTotal;
-  const discount =
-    promoApplied && subtotal >= 800 ? 50 : 0;
+  const [isPlacingOrder, setIsPlacingOrder] = useState(false);
+  const [orderError, setOrderError] = useState("");
+
+  // An order ID here means the payment session creation
+  // was uncertain. The customer should check the order
+  // before trying to create another payment.
+  const [paymentCheckOrderId, setPaymentCheckOrderId] =
+    useState("");
+
+  // =====================================================
+  // PRICE CALCULATIONS
+  // These are display estimates only.
+  // Backend recalculates all amounts from MongoDB.
+  // =====================================================
+
+  const subtotal = Number(cartTotal) || 0;
+
   const deliveryFee = fulfillment === "delivery" ? 30 : 0;
   const tax = subtotal > 0 ? 15 : 0;
+
   const grandTotal = Math.max(
     0,
     subtotal + deliveryFee + tax - discount
   );
 
   const formatPrice = (price) =>
-    `৳${Number(price).toLocaleString("en-BD")}`;
+    `৳${Number(price || 0).toLocaleString("en-BD")}`;
 
-  const applyPromo = () => {
+  // =====================================================
+  // GET CUSTOMER TOKEN
+  // =====================================================
+
+  const getCustomerToken = () => {
+    return (
+      localStorage.getItem("token") ||
+      sessionStorage.getItem("token")
+    );
+  };
+
+  // =====================================================
+  // APPLY COUPON USING BACKEND
+  // =====================================================
+
+  const applyPromo = async () => {
     const code = promoInput.trim().toUpperCase();
 
-    if (code === "CHEEZ50" && subtotal >= 800) {
-      setPromoApplied(true);
-      setPromoMessage("৳50 saved! Your promo code is applied.");
-    } else if (code === "CHEEZ50") {
-      setPromoApplied(false);
-      setPromoMessage("Your order subtotal must be at least ৳800.");
-    } else {
-      setPromoApplied(false);
-      setPromoMessage("Invalid promo code. Try CHEEZ50.");
+    if (!code) {
+      setPromoMessage("Please enter a coupon code.");
+      return;
+    }
+
+    if (subtotal <= 0) {
+      setPromoMessage("Your cart is empty.");
+      return;
+    }
+
+    const token = getCustomerToken();
+
+    if (!token) {
+      alert("Please sign in before applying a coupon.");
+      navigate("/signin");
+      return;
+    }
+
+    setIsValidatingPromo(true);
+    setPromoMessage("");
+
+    try {
+      const response = await fetch(
+        `${API_URL}/api/orders/validate-coupon`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            promoCode: code,
+            subtotal: Number(subtotal),
+          }),
+        }
+      );
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          result.message || "Unable to apply coupon."
+        );
+      }
+
+      setAppliedCoupon(result.coupon);
+      setDiscount(Number(result.discount) || 0);
+
+      setPromoMessage(
+        `${formatPrice(result.discount)} saved! Coupon ${result.coupon.code} applied successfully.`
+      );
+    } catch (error) {
+      console.error("COUPON VALIDATION ERROR:", error);
+
+      setAppliedCoupon(null);
+      setDiscount(0);
+
+      setPromoMessage(
+        error.message || "Unable to validate coupon."
+      );
+    } finally {
+      setIsValidatingPromo(false);
     }
   };
 
+  // =====================================================
+  // REMOVE COUPON
+  // =====================================================
+
   const removePromo = () => {
-    setPromoApplied(false);
+    setAppliedCoupon(null);
+    setDiscount(0);
     setPromoInput("");
     setPromoMessage("");
   };
+
+  // =====================================================
+  // UPDATE DELIVERY ADDRESS
+  // =====================================================
 
   const updateAddress = (field, value) => {
     setAddress((previous) => ({
@@ -70,10 +173,77 @@ function Checkout() {
     }));
   };
 
-  const handlePlaceOrder = (event) => {
+  // =====================================================
+  // PREPARE ORDER DATA
+  // Backend uses productId and quantity to retrieve
+  // trusted product information from MongoDB.
+  // =====================================================
+
+  const prepareOrderData = () => {
+    return {
+      fulfillment,
+
+      items: cart.map((item) => ({
+        productId: Number(item.id),
+        quantity: Number(item.quantity),
+      })),
+
+      deliveryAddress: {
+        fullName: address.contact.trim(),
+        phone: address.phone.trim(),
+
+        address:
+          fulfillment === "delivery"
+            ? address.street.trim()
+            : "4Cheez, Khulna New Market, Block B",
+
+        area:
+          fulfillment === "delivery"
+            ? address.area.trim()
+            : "Khulna New Market",
+
+        instructions: notes.trim(),
+      },
+
+      promoCode: appliedCoupon
+        ? appliedCoupon.code
+        : "",
+    };
+  };
+
+  // =====================================================
+  // PLACE ORDER / START ONLINE PAYMENT
+  // =====================================================
+
+  const handlePlaceOrder = async (event) => {
     event.preventDefault();
 
-    if (cart.length === 0) return;
+    if (
+      cart.length === 0 ||
+      isPlacingOrder ||
+      paymentCheckOrderId
+    ) {
+      return;
+    }
+
+    setOrderError("");
+
+    const token = getCustomerToken();
+
+    if (!token) {
+      alert("Please sign in before placing your order.");
+      navigate("/signin");
+      return;
+    }
+
+    // Validate fulfillment
+
+    if (!["delivery", "pickup"].includes(fulfillment)) {
+      setOrderError("Please select a valid fulfillment option.");
+      return;
+    }
+
+    // Validate delivery details
 
     if (
       fulfillment === "delivery" &&
@@ -82,23 +252,211 @@ function Checkout() {
         !address.contact.trim() ||
         !address.phone.trim())
     ) {
-      window.alert("Please complete all delivery address details.");
+      setOrderError(
+        "Please complete all delivery address details."
+      );
       return;
     }
 
-    // Demo confirmation only. Connect this handler to your backend
-    // when you are ready to save real orders.
-    setOrderPlaced(true);
-    clearCart();
+    // Validate cart items before sending
+
+    const hasInvalidItem = cart.some(
+      (item) =>
+        !Number.isInteger(Number(item.id)) ||
+        Number(item.id) <= 0 ||
+        !Number.isInteger(Number(item.quantity)) ||
+        Number(item.quantity) <= 0
+    );
+
+    if (hasInvalidItem) {
+      setOrderError(
+        "Your cart contains invalid items. Please update your cart."
+      );
+      return;
+    }
+
+    if (grandTotal <= 0) {
+      setOrderError("Your order total is invalid.");
+      return;
+    }
+
+    setIsPlacingOrder(true);
+
+    try {
+      const orderData = prepareOrderData();
+
+      // =================================================
+      // CASH ON DELIVERY
+      // =================================================
+
+      if (payment === "cash") {
+        const codOrderData = {
+          ...orderData,
+          paymentMethod: "cash_on_delivery",
+        };
+
+        const response = await fetch(
+          `${API_URL}/api/orders`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify(codOrderData),
+          }
+        );
+
+        const result = await response.json();
+
+        if (!response.ok) {
+          if (response.status === 401) {
+            throw new Error(
+              "Your login session is invalid or expired. Please sign in again."
+            );
+          }
+
+          throw new Error(
+            result.message || "Could not place your order."
+          );
+        }
+
+        // Clear cart only after COD order is saved.
+
+        clearCart();
+        setOrderPlaced(true);
+
+        return;
+      }
+
+      // =================================================
+      // SSLCOMMERZ ONLINE PAYMENT
+      // =================================================
+
+      const paymentData = {
+        ...orderData,
+
+        // SSLCommerz hosted checkout handles the
+        // actual payment method selection.
+
+        preferredPaymentMethod: payment,
+      };
+
+      const response = await fetch(
+        `${API_URL}/api/payments/create`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify(paymentData),
+        }
+      );
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        if (response.status === 401) {
+          throw new Error(
+            "Your login session is invalid or expired. Please sign in again."
+          );
+        }
+
+        // The backend may return an order ID if it created
+        // an order but could not confirm the gateway session.
+        // Do not allow another payment attempt immediately.
+
+        if (result.orderId) {
+          setPaymentCheckOrderId(String(result.orderId));
+
+          throw new Error(
+            `${result.message || "Payment session status is uncertain."} Order reference: ${result.orderId}. Please check My Orders before trying again.`
+          );
+        }
+
+        throw new Error(
+          result.message ||
+            "Unable to start your online payment."
+        );
+      }
+
+      // Validate payment URL
+
+      if (
+        !result.paymentUrl ||
+        typeof result.paymentUrl !== "string"
+      ) {
+        if (result.orderId) {
+          setPaymentCheckOrderId(String(result.orderId));
+
+          throw new Error(
+            `The payment gateway URL was not returned. Your order reference is ${result.orderId}. Please check My Orders before trying again.`
+          );
+        }
+
+        throw new Error(
+          "The payment gateway URL was not returned."
+        );
+      }
+
+      // Only allow the expected SSLCommerz gateway domains.
+
+      let paymentUrl;
+
+      try {
+        paymentUrl = new URL(result.paymentUrl);
+      } catch {
+        throw new Error("The payment gateway URL is invalid.");
+      }
+
+      const allowedGatewayHosts = [
+        "sandbox.sslcommerz.com",
+        "securepay.sslcommerz.com",
+      ];
+
+      if (
+        paymentUrl.protocol !== "https:" ||
+        !allowedGatewayHosts.includes(paymentUrl.hostname)
+      ) {
+        throw new Error(
+          "The payment gateway returned an untrusted URL."
+        );
+      }
+
+      // IMPORTANT:
+      // Do not clear the cart here.
+      // PaymentResult will clear it after verified payment.
+
+      window.location.assign(paymentUrl.toString());
+    } catch (error) {
+      console.error("CHECKOUT ERROR:", error);
+
+      setOrderError(
+        error.message ||
+          "Something went wrong. Please try again."
+      );
+    } finally {
+      setIsPlacingOrder(false);
+    }
   };
+
+  // =====================================================
+  // EMPTY CART
+  // =====================================================
 
   if (cart.length === 0 && !orderPlaced) {
     return (
       <main className="checkout-page">
         <div className="checkout-empty">
           <span className="checkout-empty-icon">🛒</span>
+
           <h1>Your cart is empty</h1>
-          <p>Add some cheesy favorites before checking out.</p>
+
+          <p>
+            Add some cheesy favorites before checking out.
+          </p>
+
           <Link to="/menu" className="checkout-primary-link">
             Explore Our Menu
           </Link>
@@ -107,16 +465,27 @@ function Checkout() {
     );
   }
 
+  // =====================================================
+  // COD ORDER SUCCESS PAGE
+  // =====================================================
+
   if (orderPlaced) {
     return (
       <main className="checkout-page">
         <div className="checkout-success">
           <span className="checkout-success-icon">✓</span>
+
           <h1>Thank You for Your Order!</h1>
+
           <p>
-            Your demo order has been confirmed on this page.
-            No order has been saved to the server yet.
+            Your order has been successfully placed and saved.
+            Thank you for choosing 4Cheez!
           </p>
+
+          <Link to="/orders" className="checkout-primary-link">
+            View My Orders
+          </Link>
+
           <Link to="/menu" className="checkout-primary-link">
             Order More Food
           </Link>
@@ -125,9 +494,16 @@ function Checkout() {
     );
   }
 
+  // =====================================================
+  // MAIN CHECKOUT PAGE
+  // =====================================================
+
   return (
     <main className="checkout-page">
       <div className="checkout-container">
+
+        {/* Breadcrumb */}
+
         <div className="checkout-breadcrumb">
           <Link to="/">Home</Link>
           <span>/</span>
@@ -136,8 +512,11 @@ function Checkout() {
           <span>Checkout</span>
         </div>
 
+        {/* Heading */}
+
         <header className="checkout-heading">
           <h1>Checkout Details</h1>
+
           <p>
             Just a few details before we start the melty goodness.
           </p>
@@ -147,20 +526,51 @@ function Checkout() {
           className="checkout-layout"
           onSubmit={handlePlaceOrder}
         >
+
+          {/* Order error */}
+
+          {orderError && (
+            <p className="payment-demo-notice" role="alert">
+              {orderError}
+            </p>
+          )}
+
+          {paymentCheckOrderId && (
+            <div className="payment-demo-notice" role="alert">
+              <strong>Payment status needs checking.</strong>
+              <p>
+                Do not submit another payment yet. Check your order
+                status first.
+              </p>
+              <Link to="/orders">
+                Open My Orders
+              </Link>
+            </div>
+          )}
+
           <div className="checkout-main">
-            {/* Fulfillment */}
+
+            {/* =========================================
+                FULFILLMENT
+            ========================================= */}
+
             <section className="checkout-panel">
               <h2>Fulfillment Mode</h2>
 
               <div className="fulfillment-options">
+
                 <button
                   type="button"
                   className={`fulfillment-option ${
                     fulfillment === "delivery" ? "selected" : ""
                   }`}
-                  onClick={() => setFulfillment("delivery")}
+                  onClick={() => {
+                    setFulfillment("delivery");
+                    setOrderError("");
+                  }}
                 >
                   <span className="option-radio" />
+
                   <span className="option-text">
                     <strong>Home Delivery</strong>
                     <small>৳30 delivery fee</small>
@@ -172,20 +582,29 @@ function Checkout() {
                   className={`fulfillment-option ${
                     fulfillment === "pickup" ? "selected" : ""
                   }`}
-                  onClick={() => setFulfillment("pickup")}
+                  onClick={() => {
+                    setFulfillment("pickup");
+                    setOrderError("");
+                  }}
                 >
                   <span className="option-radio" />
+
                   <span className="option-text">
                     <strong>Pickup at New Market</strong>
                     <small>No delivery fee</small>
                   </span>
                 </button>
+
               </div>
             </section>
 
-            {/* Delivery address */}
+            {/* =========================================
+                DELIVERY ADDRESS
+            ========================================= */}
+
             {fulfillment === "delivery" && (
               <section className="checkout-panel">
+
                 <div className="panel-heading-row">
                   <h2>Delivery Address</h2>
                   <span className="address-type">Home</span>
@@ -206,6 +625,7 @@ function Checkout() {
                         }
                         required
                       />
+
                       <button
                         type="button"
                         onClick={() => setEditingArea(false)}
@@ -216,6 +636,7 @@ function Checkout() {
                   ) : (
                     <div className="area-display">
                       <strong>{address.area}</strong>
+
                       <button
                         type="button"
                         onClick={() => setEditingArea(true)}
@@ -230,6 +651,7 @@ function Checkout() {
                   <label htmlFor="checkout-street">
                     HOUSE, FLAT &amp; STREET DETAILS
                   </label>
+
                   <input
                     id="checkout-street"
                     value={address.street}
@@ -241,10 +663,12 @@ function Checkout() {
                 </div>
 
                 <div className="checkout-form-row">
+
                   <div className="checkout-field">
                     <label htmlFor="checkout-contact">
                       CONTACT PERSON
                     </label>
+
                     <input
                       id="checkout-contact"
                       value={address.contact}
@@ -259,6 +683,7 @@ function Checkout() {
                     <label htmlFor="checkout-phone">
                       MOBILE NUMBER
                     </label>
+
                     <input
                       id="checkout-phone"
                       type="tel"
@@ -269,16 +694,23 @@ function Checkout() {
                       required
                     />
                   </div>
+
                 </div>
               </section>
             )}
 
-            {/* Pickup details */}
+            {/* =========================================
+                PICKUP DETAILS
+            ========================================= */}
+
             {fulfillment === "pickup" && (
               <section className="checkout-panel pickup-details">
                 <h2>Pickup Location</h2>
+
                 <strong>4Cheez — New Market</strong>
+
                 <p>Khulna New Market, Block B</p>
+
                 <p>
                   Your order will be ready for collection at the
                   restaurant.
@@ -286,17 +718,22 @@ function Checkout() {
               </section>
             )}
 
-            {/* Delivery estimate */}
+            {/* =========================================
+                DELIVERY ESTIMATE
+            ========================================= */}
+
             <section className="delivery-estimate">
               <span className="estimate-clock" aria-hidden="true">
                 ◷
               </span>
+
               <div>
                 <strong>
                   {fulfillment === "delivery"
                     ? "Estimated delivery: 25–30 mins"
                     : "Estimated pickup: 15–20 mins"}
                 </strong>
+
                 <p>
                   {fulfillment === "delivery"
                     ? "From our New Market kitchen. Times may vary with traffic."
@@ -305,11 +742,17 @@ function Checkout() {
               </div>
             </section>
 
-            {/* Payment */}
+            {/* =========================================
+                PAYMENT OPTIONS
+            ========================================= */}
+
             <section className="checkout-panel">
               <h2>Payment Options</h2>
 
               <div className="payment-options">
+
+                {/* CASH */}
+
                 <label
                   className={`payment-option ${
                     payment === "cash" ? "selected" : ""
@@ -320,20 +763,28 @@ function Checkout() {
                     name="payment"
                     value="cash"
                     checked={payment === "cash"}
-                    onChange={() => setPayment("cash")}
+                    onChange={() => {
+                      setPayment("cash");
+                      setOrderError("");
+                    }}
                   />
+
                   <span className="payment-option-text">
                     <strong>Cash on Delivery</strong>
+
                     <small>
                       Pay {formatPrice(grandTotal)} when your food arrives
                     </small>
                   </span>
+
                   {payment === "cash" && (
                     <span className="payment-selected-label">
                       SELECTED
                     </span>
                   )}
                 </label>
+
+                {/* BKASH */}
 
                 <label
                   className={`payment-option ${
@@ -345,13 +796,21 @@ function Checkout() {
                     name="payment"
                     value="bkash"
                     checked={payment === "bkash"}
-                    onChange={() => setPayment("bkash")}
+                    onChange={() => {
+                      setPayment("bkash");
+                      setOrderError("");
+                    }}
                   />
+
                   <span className="payment-option-text">
                     <strong>bKash Mobile Wallet</strong>
-                    <small>Pay securely with your bKash account</small>
+                    <small>
+                      Continue through the SSLCommerz secure gateway
+                    </small>
                   </span>
                 </label>
+
+                {/* NAGAD */}
 
                 <label
                   className={`payment-option ${
@@ -363,13 +822,21 @@ function Checkout() {
                     name="payment"
                     value="nagad"
                     checked={payment === "nagad"}
-                    onChange={() => setPayment("nagad")}
+                    onChange={() => {
+                      setPayment("nagad");
+                      setOrderError("");
+                    }}
                   />
+
                   <span className="payment-option-text">
                     <strong>Nagad Wallet</strong>
-                    <small>Fast and secure mobile payment</small>
+                    <small>
+                      Continue through the SSLCommerz secure gateway
+                    </small>
                   </span>
                 </label>
+
+                {/* CARD */}
 
                 <label
                   className={`payment-option ${
@@ -381,25 +848,36 @@ function Checkout() {
                     name="payment"
                     value="card"
                     checked={payment === "card"}
-                    onChange={() => setPayment("card")}
+                    onChange={() => {
+                      setPayment("card");
+                      setOrderError("");
+                    }}
                   />
+
                   <span className="payment-option-text">
                     <strong>Credit / Debit Card</strong>
-                    <small>Visa, Mastercard, DBBL Nexus</small>
+                    <small>
+                      Visa, Mastercard and supported cards
+                    </small>
                   </span>
                 </label>
+
               </div>
 
               {payment !== "cash" && (
                 <p className="payment-demo-notice">
-                  This payment method is for display only. A payment
-                  gateway must be connected before real payments can
-                  be accepted.
+                  <strong>Secure online payment:</strong> You will
+                  be redirected to SSLCommerz to complete your
+                  payment. You may need to select your payment
+                  method again on the gateway page.
                 </p>
               )}
             </section>
 
-            {/* Notes */}
+            {/* =========================================
+                ORDER NOTES
+            ========================================= */}
+
             <section className="checkout-panel">
               <h2>Order Notes</h2>
 
@@ -407,6 +885,7 @@ function Checkout() {
                 <label htmlFor="checkout-notes">
                   SPECIAL INSTRUCTIONS (OPTIONAL)
                 </label>
+
                 <textarea
                   id="checkout-notes"
                   rows="4"
@@ -421,16 +900,23 @@ function Checkout() {
                 order.
               </p>
             </section>
+
           </div>
 
-          {/* Order summary */}
+          {/* =========================================
+              ORDER SUMMARY
+          ========================================= */}
+
           <aside className="checkout-sidebar">
+
             <section className="checkout-panel order-summary">
               <h2>Order Summary</h2>
 
               <div className="summary-items">
+
                 {cart.map((item) => (
                   <div className="summary-item" key={item.id}>
+
                     <div className="summary-item-image">
                       <img
                         src={
@@ -448,6 +934,7 @@ function Checkout() {
                       <strong>
                         {item.quantity} × {item.name}
                       </strong>
+
                       <small>
                         {item.name === "Loaded Ultimate Cheez Box"
                           ? "Extra Melty Cheese Blast (+৳50)"
@@ -458,20 +945,30 @@ function Checkout() {
                     <strong className="summary-item-price">
                       {formatPrice(item.price * item.quantity)}
                     </strong>
+
                   </div>
                 ))}
+
               </div>
 
               <div className="summary-line">
                 <span>
-                  Subtotal ({cart.reduce((sum, item) => sum + item.quantity, 0)} items)
+                  Subtotal (
+                  {cart.reduce(
+                    (sum, item) => sum + item.quantity,
+                    0
+                  )} items)
                 </span>
+
                 <span>{formatPrice(subtotal)}</span>
               </div>
 
               {discount > 0 && (
                 <div className="summary-line discount-line">
-                  <span>Promo Discount (CHEEZ50)</span>
+                  <span>
+                    Promo Discount ({appliedCoupon?.code})
+                  </span>
+
                   <span>−{formatPrice(discount)}</span>
                 </div>
               )}
@@ -479,8 +976,11 @@ function Checkout() {
               <div className="summary-line">
                 <span>
                   Delivery Fee
-                  {fulfillment === "delivery" ? " (New Market area)" : ""}
+                  {fulfillment === "delivery"
+                    ? " (New Market area)"
+                    : ""}
                 </span>
+
                 <span>{formatPrice(deliveryFee)}</span>
               </div>
 
@@ -494,42 +994,65 @@ function Checkout() {
                   <strong>Grand Total</strong>
                   <small>Inclusive of all taxes</small>
                 </div>
+
                 <strong>{formatPrice(grandTotal)}</strong>
               </div>
 
               {discount > 0 && (
                 <div className="savings-message">
-                  You're saving ৳50 on your cheese haul!
+                  You're saving {formatPrice(discount)} on your cheese haul!
                 </div>
               )}
+
+              {/* SUBMIT BUTTON */}
 
               <button
                 className="place-order-btn"
                 type="submit"
-                disabled={cart.length === 0}
+                disabled={
+                  cart.length === 0 ||
+                  isPlacingOrder ||
+                  isValidatingPromo ||
+                  Boolean(paymentCheckOrderId)
+                }
               >
-                Place Order ({formatPrice(grandTotal)})
+                {paymentCheckOrderId
+                  ? "Check Your Order Status"
+                  : isPlacingOrder
+                    ? payment === "cash"
+                      ? "Placing Your Order..."
+                      : "Connecting to Secure Payment..."
+                    : payment === "cash"
+                      ? `Place Order (${formatPrice(grandTotal)})`
+                      : `Continue to Secure Payment (${formatPrice(grandTotal)})`}
               </button>
 
               <p className="order-terms">
                 {payment === "cash"
                   ? `Pay ${formatPrice(grandTotal)} in cash when your food arrives.`
-                  : "Payment integration is required to process online payments."}
+                  : "You will be redirected to SSLCommerz to complete your online payment."}
+
                 <br />
+
                 By placing an order, you agree to our Terms of Service.
               </p>
+
             </section>
 
-            {/* Promo code */}
+            {/* =====================================
+                PROMO CODE
+            ===================================== */}
+
             <section className="checkout-panel promo-panel">
+
               <div className="promo-heading">
                 <h3>Promo Code</h3>
+
                 <button
                   type="button"
                   onClick={() => {
-                    setPromoInput("CHEEZ50");
                     setPromoMessage(
-                      "Enter the code and apply it to your order."
+                      "Enter a coupon code from our current offers."
                     );
                   }}
                 >
@@ -538,6 +1061,7 @@ function Checkout() {
               </div>
 
               <div className="promo-input-row">
+
                 <input
                   type="text"
                   value={promoInput}
@@ -547,10 +1071,12 @@ function Checkout() {
                   }}
                   placeholder="Enter promo code"
                   aria-label="Promo code"
-                  disabled={promoApplied}
+                  disabled={
+                    Boolean(appliedCoupon) || isValidatingPromo
+                  }
                 />
 
-                {promoApplied ? (
+                {appliedCoupon ? (
                   <button
                     type="button"
                     className="promo-applied-btn"
@@ -563,23 +1089,28 @@ function Checkout() {
                     type="button"
                     className="promo-apply-btn"
                     onClick={applyPromo}
+                    disabled={isValidatingPromo}
                   >
-                    APPLY
+                    {isValidatingPromo
+                      ? "CHECKING..."
+                      : "APPLY"}
                   </button>
                 )}
+
               </div>
 
               {promoMessage && (
                 <p
                   className={`promo-message ${
-                    promoApplied ? "promo-success" : ""
+                    appliedCoupon ? "promo-success" : ""
                   }`}
+                  role="status"
                 >
                   {promoMessage}
                 </p>
               )}
 
-              {promoApplied && (
+              {appliedCoupon && (
                 <button
                   type="button"
                   className="promo-remove-btn"
@@ -589,28 +1120,34 @@ function Checkout() {
                 </button>
               )}
 
-              {!promoApplied && !promoMessage && (
+              {!appliedCoupon && !promoMessage && (
                 <p className="promo-hint">
-                  Use CHEEZ50 to save ৳50 on orders of ৳800 or more.
+                  Enter a coupon code from our current offers.
                 </p>
               )}
+
             </section>
 
             <Link to="/cart" className="back-to-cart">
               ← Back to cart to edit items
             </Link>
+
           </aside>
         </form>
       </div>
 
-      {/* Footer */}
+      {/* FOOTER */}
+
       <footer className="checkout-footer">
+
         <div className="footer-content">
+
           <div className="footer-brand">
             <Link to="/" className="footer-logo">
               <span>4</span>
               <strong>cheez</strong>
             </Link>
+
             <p>
               Indulge in the cheesiest boxes, gourmet pizzas, and
               oven-baked pastas right in the heart of Khulna. Melty
@@ -628,7 +1165,7 @@ function Checkout() {
 
           <div className="footer-column">
             <h3>HELP &amp; SUPPORT</h3>
-            <Link to="/account">Track Order</Link>
+            <Link to="/orders">Track Order</Link>
             <Link to="/menu">AI Assistant Guide</Link>
             <Link to="/account">Terms of Service</Link>
             <Link to="/account">Privacy Policy</Link>
@@ -640,16 +1177,21 @@ function Checkout() {
             <span>Phone: +880 1712-444333</span>
             <span>Email: hello@4cheez.com</span>
           </div>
+
         </div>
 
         <div className="footer-bottom">
-          <p>© 2026 4Cheez Restaurant, Khulna. All rights reserved.</p>
+          <p>
+            © 2026 4Cheez Restaurant, Khulna. All rights reserved.
+          </p>
+
           <div className="footer-socials" aria-label="Social media">
             <span>f</span>
             <span>◎</span>
             <span>▣</span>
           </div>
         </div>
+
       </footer>
     </main>
   );
