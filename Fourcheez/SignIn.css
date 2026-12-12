@@ -1,29 +1,49 @@
+/* =========================
+   MAIN PAGE
+========================= */
+
 .signin-page {
-  min-height: calc(100vh - 72px);
-
   background: #faf9f6;
-
-  display: flex;
-  justify-content: center;
-  align-items: center;
-
-  gap: 64px;
-
-  padding: 70px 8%;
+  color: #211f1d;
+  min-height: 100vh;
 }
 
+
+/* =========================
+   SIGN IN CONTAINER
+========================= */
+
+.signin-container {
+  min-height: 670px;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  gap: 65px;
+
+  padding: 75px 8%;
+}
+
+
+/* =========================
+   LEFT SIDE
+========================= */
 
 .signin-left {
   width: 520px;
-
-  background: #211e1c;
-  color: white;
-
-  border-radius: 24px;
+  min-height: 520px;
 
   padding: 48px;
+
+  background: #211f1d;
+  color: white;
+
+  border-radius: 25px;
 }
 
+
+/* LOGO */
 
 .signin-logo {
   display: flex;
@@ -31,265 +51,530 @@
 
   gap: 9px;
 
-  font-size: 23px;
-  font-weight: 700;
-
-  margin-bottom: 25px;
+  margin-bottom: 18px;
 }
 
-.logo-box {
+.signin-logo span {
   width: 40px;
   height: 40px;
-
-  background: #f7b900;
-
-  color: white;
 
   display: flex;
   align-items: center;
   justify-content: center;
 
-  border-radius: 9px;
+  background: #fbb900;
 
-  font-size: 23px;
-  font-weight: 700;
+  border-radius: 8px;
+
+  font-size: 22px;
+  font-weight: 800;
 }
 
+.signin-logo strong {
+  font-size: 20px;
+}
+
+
+/* LEFT HEADING */
 
 .signin-left h1 {
-  font-size: 31px;
+  margin: 12px 0 18px;
 
-  margin-bottom: 18px;
+  font-size: 30px;
+  line-height: 1.2;
 }
 
+
+/* LEFT DESCRIPTION */
 
 .signin-left p {
-  color: #aaa6a2;
+  max-width: 390px;
 
-  font-size: 15px;
+  color: #aaa6a1;
 
-  line-height: 1.6;
-
-  margin-bottom: 32px;
+  font-size: 14px;
+  line-height: 1.7;
 }
+
+
+/* FOOD IMAGE */
 
 .signin-food-image {
   width: 100%;
-
   height: 220px;
+
+  display: block;
 
   object-fit: cover;
 
-  border-radius: 16px;
+  margin-top: 32px;
 
-  display: block;
+  border-radius: 17px;
 }
 
+
+/* =========================
+   RIGHT SIDE
+========================= */
 
 .signin-right {
   width: 455px;
 }
 
 
+/* HEADING */
+
 .signin-right h2 {
+  margin: 0 0 8px;
+
   font-size: 30px;
-
-  color: #211e1c;
-
-  margin-bottom: 8px;
+  font-weight: 700;
 }
 
+
+/* SUBTITLE */
+
 .signin-subtitle {
+  margin: 0 0 32px;
+
   color: #777;
 
   font-size: 14px;
-
-  margin-bottom: 32px;
 }
+
+
+/* =========================
+   LABELS
+========================= */
 
 .signin-right label {
   display: block;
 
-  font-size: 13px;
-
-  font-weight: 600;
-
-  color: #292522;
-
   margin-bottom: 8px;
+
+  font-size: 13px;
+  font-weight: 700;
 }
 
 
-.signin-right input[type="text"],
-.signin-right input[type="password"] {
+/* =========================
+   TEXT INPUT
+========================= */
+
+.signin-right input[type="text"] {
   width: 100%;
+  height: 43px;
 
-  height: 44px;
+  padding: 0 13px;
 
-  border: 1px solid #dedbd7;
-
-  border-radius: 9px;
+  border: 1px solid #dedbd5;
+  border-radius: 8px;
 
   background: white;
 
-  padding: 0 12px;
-
-  font-size: 14px;
-
   outline: none;
 
-  margin-bottom: 22px;
+  font-size: 13px;
+}
+
+.signin-right input[type="text"]:focus {
+  border-color: #fbb900;
 }
 
 
-.signin-right input[type="text"]:focus,
-.signin-right input[type="password"]:focus {
-  border-color: #f7b900;
-}
+/* =========================
+   PASSWORD HEADING
+========================= */
 
-
-.password-label {
+.password-heading {
   display: flex;
-
+  align-items: center;
   justify-content: space-between;
 
-  align-items: center;
+  margin-top: 17px;
 }
 
-.password-label a {
-  color: #e9a900;
+.password-heading label {
+  margin-bottom: 8px;
+}
 
-  font-size: 13px;
+.password-heading a {
+  color: #e5ad00;
 
+  font-size: 12px;
   font-weight: 600;
 
   text-decoration: none;
 }
 
 
-.remember-me {
-  display: flex;
+/* =========================
+   PASSWORD INPUT
+========================= */
 
+.password-container {
+  position: relative;
+}
+
+.password-container input {
+  width: 100%;
+  height: 43px;
+
+  padding: 0 40px 0 13px;
+
+  border: 1px solid #dedbd5;
+  border-radius: 8px;
+
+  outline: none;
+
+  font-size: 13px;
+}
+
+.password-container input:focus {
+  border-color: #fbb900;
+}
+
+.eye-icon {
+  position: absolute;
+
+  right: 13px;
+  top: 11px;
+
+  color: #777;
+
+  cursor: pointer;
+}
+
+
+/* =========================
+   REMEMBER ME
+========================= */
+
+.remember-me {
+  display: flex !important;
   align-items: center;
 
   gap: 8px;
 
-  margin: 5px 0 30px;
+  margin: 25px 0 !important;
+
+  font-weight: 400 !important;
 }
 
 .remember-me input {
   width: 18px;
   height: 18px;
 
-  accent-color: #f7b900;
-
-  margin: 0;
-}
-
-.remember-me label {
   margin: 0;
 
-  font-size: 13px;
-
-  font-weight: 400;
+  accent-color: #fbb900;
 }
+
+.remember-me span {
+  font-size: 12px;
+}
+
+
+/* =========================
+   SIGN IN BUTTON
+========================= */
 
 .signin-button {
   width: 100%;
-
-  height: 48px;
+  height: 49px;
 
   border: none;
+  border-radius: 10px;
 
-  border-radius: 12px;
+  background: #fbb900;
 
-  background: #f7b900;
+  color: #211f1d;
 
-  color: #211e1c;
-
-  font-size: 15px;
-
+  font-size: 14px;
   font-weight: 700;
 
   cursor: pointer;
-
-  margin-bottom: 16px;
 }
 
 .signin-button:hover {
-  background: #e9a900;
+  background: #e9ad00;
 }
 
 
+/* =========================
+   GOOGLE BUTTON
+========================= */
+
 .google-button {
   width: 100%;
+  height: 47px;
 
-  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 
-  border: 1px solid #dedbd7;
+  gap: 8px;
 
-  border-radius: 12px;
+  margin-top: 15px;
+
+  border: 1px solid #dedbd5;
+  border-radius: 10px;
 
   background: white;
 
-  color: #292522;
+  color: #211f1d;
 
-  font-size: 14px;
-
+  font-size: 13px;
   font-weight: 600;
 
   cursor: pointer;
 }
 
-.google-button:hover {
-  background: #f5f3f0;
+.google-button span {
+  font-size: 16px;
 }
 
+
+/* =========================
+   CREATE ACCOUNT
+========================= */
+
 .create-account {
+  margin-top: 32px;
+
   text-align: center;
 
   color: #777;
 
-  font-size: 14px;
-
-  margin-top: 32px;
+  font-size: 13px;
 }
 
 .create-account a {
-  color: #e9a900;
+  color: #e5ad00;
 
   font-weight: 700;
 
   text-decoration: none;
 
-  margin-left: 5px;
+  margin-left: 4px;
 }
 
 
-@media (max-width: 900px) {
+/* =========================
+   FOOTER
+========================= */
 
-  .signin-page {
+.signin-footer {
+  padding: 55px 5% 25px;
+
+  background: #211f1d;
+
+  color: white;
+}
+
+
+/* FOOTER CONTENT */
+
+.footer-content {
+  max-width: 1150px;
+
+  margin: auto;
+
+  display: grid;
+
+  grid-template-columns: 2fr 1fr 1fr 1fr;
+
+  gap: 60px;
+}
+
+
+/* FOOTER LOGO */
+
+.footer-logo {
+  display: flex;
+  align-items: center;
+
+  gap: 8px;
+
+  margin-bottom: 17px;
+}
+
+.footer-logo span {
+  width: 40px;
+  height: 40px;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  background: #fbb900;
+
+  border-radius: 8px;
+
+  font-size: 22px;
+  font-weight: 800;
+}
+
+.footer-logo strong {
+  font-size: 20px;
+}
+
+
+/* ABOUT */
+
+.footer-about p {
+  max-width: 340px;
+
+  color: #aaa6a1;
+
+  font-size: 13px;
+
+  line-height: 1.6;
+}
+
+
+/* FOOTER HEADINGS */
+
+.footer-column h4 {
+  margin: 0 0 18px;
+
+  font-size: 12px;
+}
+
+
+/* FOOTER LINKS */
+
+.footer-column a {
+  display: block;
+
+  margin-bottom: 13px;
+
+  color: #aaa6a1;
+
+  font-size: 13px;
+
+  text-decoration: none;
+}
+
+.footer-column a:hover {
+  color: white;
+}
+
+
+/* =========================
+   FOOTER BOTTOM
+========================= */
+
+.footer-bottom {
+  max-width: 1150px;
+
+  margin: 40px auto 0;
+
+  padding-top: 25px;
+
+  border-top: 1px solid #3d3935;
+
+  display: flex;
+
+  align-items: center;
+  justify-content: space-between;
+}
+
+.footer-bottom p {
+  margin: 0;
+
+  color: #aaa6a1;
+
+  font-size: 12px;
+}
+
+
+/* SOCIAL ICONS */
+
+.social-icons {
+  display: flex;
+
+  gap: 20px;
+}
+
+.social-icons span {
+  width: 32px;
+  height: 32px;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  background: #3a3734;
+
+  border-radius: 50%;
+
+  font-size: 13px;
+}
+
+
+/* =========================
+   TABLET
+========================= */
+
+@media (max-width: 1000px) {
+
+  .signin-container {
+    gap: 40px;
+
+    padding: 60px 5%;
+  }
+
+  .signin-left {
+    width: 48%;
+  }
+
+  .signin-right {
+    width: 48%;
+  }
+
+  .footer-content {
+    gap: 30px;
+  }
+}
+
+
+/* =========================
+   MOBILE
+========================= */
+
+@media (max-width: 750px) {
+
+  .signin-container {
     flex-direction: column;
 
-    padding: 40px 20px;
-
-    gap: 40px;
+    padding: 45px 5%;
   }
 
   .signin-left,
   .signin-right {
     width: 100%;
-
-    max-width: 520px;
+    max-width: 550px;
   }
 
+  .signin-left {
+    padding: 35px;
+  }
+
+  .footer-content {
+    grid-template-columns: 1fr 1fr;
+  }
 }
 
 
-@media (max-width: 600px) {
+/* =========================
+   SMALL MOBILE
+========================= */
+
+@media (max-width: 500px) {
 
   .signin-left {
-    padding: 30px;
+    padding: 28px;
   }
 
   .signin-left h1 {
@@ -297,11 +582,18 @@
   }
 
   .signin-food-image {
-    height: 180px;
+    height: 190px;
   }
 
-  .signin-right h2 {
-    font-size: 26px;
+  .footer-content {
+    grid-template-columns: 1fr;
   }
 
+  .footer-bottom {
+    flex-direction: column;
+
+    align-items: flex-start;
+
+    gap: 20px;
+  }
 }
